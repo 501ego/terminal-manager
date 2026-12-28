@@ -1,0 +1,118 @@
+import { isRecord, type Profile } from "./tab-state";
+import { THEMES, type ThemeId } from "./themes";
+
+/** Command separator placements offered in the settings dialog: off, or the side of the row the line sits on. */
+export const SEPARATOR_STYLES = ["off", "left", "center", "right"] as const;
+
+/** One entry of `SEPARATOR_STYLES`. */
+export type SeparatorStyle = (typeof SEPARATOR_STYLES)[number];
+
+/** User preferences persisted in `settings.json`. */
+export type Settings = {
+  defaultProfile: string | null;
+  fontFamily: FontFamily;
+  fontSize: number;
+  cursorStyle: "block" | "bar" | "underline";
+  cursorBlink: boolean;
+  scrollback: number;
+  copyOnSelect: boolean;
+  confirmMultilinePaste: boolean;
+  confirmClose: boolean;
+  /** Where the short line colored by the exit code is drawn below each finished command (bash only), or off. */
+  commandSeparator: SeparatorStyle;
+  theme: ThemeId;
+  /** Writes a verbose trace (suggestions, shell markers, Claude events, paste) to `debug.log`; for diagnosing bugs. */
+  debugLog: boolean;
+};
+
+/** Settings used before `settings.json` exists or when it is unreadable. */
+export const DEFAULT_SETTINGS: Settings = {
+  defaultProfile: null,
+  fontFamily: "Cascadia Code PL",
+  fontSize: 15,
+  cursorStyle: "block",
+  cursorBlink: false,
+  scrollback: 2000,
+  copyOnSelect: false,
+  confirmMultilinePaste: true,
+  confirmClose: true,
+  commandSeparator: "left",
+  theme: "one-half-dark",
+  debugLog: false,
+};
+
+/** Monospace font families offered in the settings dialog; all ship with Windows 11 or are installed on this PC. */
+export const FONT_FAMILIES = ["Cascadia Code PL", "Cascadia Code", "Consolas", "Lucida Console", "Courier New"] as const;
+
+/** One entry of `FONT_FAMILIES`. */
+export type FontFamily = (typeof FONT_FAMILIES)[number];
+
+/** CSS `font-family` value for `family`, falling back to Consolas and the generic monospace font. */
+export function fontStack(family: FontFamily): string {
+  return `'${family}', Consolas, monospace`;
+}
+
+/** Font sizes offered in the settings dialog, ascending. */
+export const FONT_SIZES: readonly number[] = Array.from({ length: 15 }, (_, index) => 10 + index);
+
+/** Scrollback line counts offered in the settings dialog, ascending. */
+export const SCROLLBACK_SIZES: readonly number[] = [500, 1000, 2000, 5000, 10000];
+
+const CURSOR_STYLES: readonly Settings["cursorStyle"][] = ["block", "bar", "underline"];
+
+/** Rounds `n` and clamps it to the first and last entry of the option list of `field`. */
+export function clampSetting(field: "fontSize" | "scrollback", n: number): number {
+  const options = field === "fontSize" ? FONT_SIZES : SCROLLBACK_SIZES;
+  return Math.min(Math.max(Math.round(n), Math.min(...options)), Math.max(...options));
+}
+
+function parseDoc(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function booleanOr(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function numberOr(field: "fontSize" | "scrollback", value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value) ? clampSetting(field, value) : DEFAULT_SETTINGS[field];
+}
+
+function oneOf<T extends string>(value: unknown, options: readonly T[], fallback: T): T {
+  return options.find((option) => option === value) ?? fallback;
+}
+
+/** Parses `settings.json` text; never throws, falling back to the default of every missing or invalid field. */
+export function parseSettings(raw: string | null): Settings {
+  const doc = raw === null ? null : parseDoc(raw);
+  if (!isRecord(doc)) {
+    return DEFAULT_SETTINGS;
+  }
+  return {
+    defaultProfile: typeof doc.defaultProfile === "string" ? doc.defaultProfile : DEFAULT_SETTINGS.defaultProfile,
+    fontFamily: oneOf(doc.fontFamily, FONT_FAMILIES, DEFAULT_SETTINGS.fontFamily),
+    fontSize: numberOr("fontSize", doc.fontSize),
+    cursorStyle: oneOf(doc.cursorStyle, CURSOR_STYLES, DEFAULT_SETTINGS.cursorStyle),
+    cursorBlink: booleanOr(doc.cursorBlink, DEFAULT_SETTINGS.cursorBlink),
+    scrollback: numberOr("scrollback", doc.scrollback),
+    copyOnSelect: booleanOr(doc.copyOnSelect, DEFAULT_SETTINGS.copyOnSelect),
+    confirmMultilinePaste: booleanOr(doc.confirmMultilinePaste, DEFAULT_SETTINGS.confirmMultilinePaste),
+    confirmClose: booleanOr(doc.confirmClose, DEFAULT_SETTINGS.confirmClose),
+    commandSeparator: oneOf(doc.commandSeparator, SEPARATOR_STYLES, DEFAULT_SETTINGS.commandSeparator),
+    theme: oneOf(
+      doc.theme,
+      THEMES.map((theme) => theme.id),
+      DEFAULT_SETTINGS.theme,
+    ),
+    debugLog: booleanOr(doc.debugLog, DEFAULT_SETTINGS.debugLog),
+  };
+}
+
+/** Returns the profile with `id`, or the first available profile when `id` is null or unknown. */
+export function resolveProfile(profiles: Profile[], id: string | null): Profile | undefined {
+  return profiles.find(([pid]) => pid === id) ?? profiles.at(0);
+}
