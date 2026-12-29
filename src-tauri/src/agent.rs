@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
-use crate::{applog, claude, persist, pty};
+use crate::{applog, claude, persist, platform, pty};
 
 /// Source of the tool Claude runs, written to the app data dir so tabs can reach it.
 const TOOL_SCRIPT: &str = include_str!("tm.mjs");
@@ -22,7 +22,7 @@ const MAX_LABEL_CHARS: usize = 64;
 
 const NOT_READABLE: &str = "the request is not valid";
 const OTHER_VERSION: &str = "this version of Terminal Manager does not understand the request";
-const NO_FOLDER: &str = "the folder does not exist, or is not an absolute Windows path";
+const NO_FOLDER: &str = "the folder does not exist, or is not an absolute path";
 const BAD_SESSION_NAME: &str =
     "the session name takes English or Spanish letters, digits, spaces and . _ -, starts with a letter or digit, and has up to 64 characters";
 const BAD_SECTION_NAME: &str = "the section name is empty, too long (over 64 characters) or has control characters";
@@ -105,7 +105,7 @@ fn tab_ids(ids: Vec<String>) -> Result<Vec<String>, &'static str> {
 }
 
 fn existing_folder(cwd: &str) -> Result<String, &'static str> {
-    persist::windows_dir(cwd).filter(|dir| Path::new(dir).is_dir()).ok_or(NO_FOLDER)
+    platform::local_dir(cwd).filter(|dir| Path::new(dir).is_dir()).ok_or(NO_FOLDER)
 }
 
 fn session_name(name: String) -> Result<String, &'static str> {
@@ -305,14 +305,17 @@ mod tests {
     #[test]
     fn parse_request_normalizes_the_folder_and_the_section_of_an_open() {
         let dir = test_dir("open");
-        let windows = dir.to_string_lossy().into_owned();
-        let (drive, tail) = windows.split_once(":\\").expect("temp dir on a drive");
-        let git_bash = format!("/{}/{}", drive.to_lowercase(), tail.replace('\\', "/"));
+        let folder = dir.to_string_lossy().into_owned();
+        // Git Bash writes the same folder in its own way; on Linux there is only one.
+        let sent = match folder.split_once(":\\") {
+            Some((drive, tail)) => format!("/{}/{}", drive.to_lowercase(), tail.replace('\\', "/")),
+            None => folder.clone(),
+        };
 
-        let actual = parse(&json!({ "v": 1, "tab": "3", "op": "open", "cwd": git_bash, "claude": "API demo", "section": " Demo " }));
+        let actual = parse(&json!({ "v": 1, "tab": "3", "op": "open", "cwd": sent, "claude": "API demo", "section": " Demo " }));
 
         let expected = json!({
-            "id": "id", "tab": "3", "op": "open", "cwd": windows, "claude": "API demo", "section": "Demo"
+            "id": "id", "tab": "3", "op": "open", "cwd": folder, "claude": "API demo", "section": "Demo"
         });
         assert_eq!(actual, Ok(expected));
         let _ = fs::remove_dir_all(&dir);

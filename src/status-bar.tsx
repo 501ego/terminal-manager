@@ -47,7 +47,7 @@ function homeForms(home: string): string[] {
   const windows = home.replaceAll("/", "\\").replace(/\\+$/, "");
   const drive = DRIVE_PATTERN.exec(windows);
   if (drive === null) {
-    return [windows];
+    return [home.replace(/[\\/]+$/, "")];
   }
   const [, letter, rest] = drive;
   return [windows, `/${letter}${rest.replaceAll("\\", "/")}`];
@@ -55,7 +55,7 @@ function homeForms(home: string): string[] {
 
 /**
  * Replaces a leading `home` in `cwd` with `~`, matching `home` case-insensitively in its Windows form
- * (`C:\Users\me`) and its Git Bash form (`/c/Users/me`). The match must end at a path separator or at
+ * (`C:\Users\me`) and its Git Bash form (`/c/Users/me`), or as it is on Linux (`/home/me`). The match must end at a path separator or at
  * the end of `cwd`; the rest of `cwd` is kept as-is. Returns `cwd` unchanged when `home` is null.
  */
 export function abbreviateHome(cwd: string, home: string | null): string {

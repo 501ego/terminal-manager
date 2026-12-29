@@ -51,6 +51,8 @@ interface GhostRow {
   span: HTMLElement | null;
 }
 
+/** Whether the app runs on Windows; else the shells and their paths are those of Linux. */
+const IS_WINDOWS = navigator.userAgent.includes("Windows");
 const SAVE_INTERVAL_MS = 30_000;
 const SUGGEST_DEBOUNCE_MS = 30;
 const LIST_DEBOUNCE_MS = 100;
@@ -535,7 +537,7 @@ export function TerminalPane({
     const initial = settingsRef.current;
     const term = new Terminal({
       theme: themeById(initial.theme).terminal,
-      windowsPty: { backend: "conpty", buildNumber: 26200 },
+      windowsPty: IS_WINDOWS ? { backend: "conpty", buildNumber: 26200 } : undefined,
       fontFamily: fontStack(initial.fontFamily),
       fontSize: initial.fontSize,
       cursorStyle: initial.cursorStyle,
@@ -567,6 +569,7 @@ export function TerminalPane({
     let observer: ResizeObserver | null = null;
     /** Whether the shell marks its prompts and commands with OSC 133 (a WSL shell that is not bash prints nothing). */
     const markedShell = profile === "bash" || profile.startsWith("wsl:");
+    const linuxShell = !IS_WINDOWS || profile.startsWith("wsl:");
     const prompt = watchPrompt(markedShell);
     // The shell prompt is back: Claude is not running, and a pending resume ended without starting.
     const promptIsBack = (): void => {
@@ -628,7 +631,7 @@ export function TerminalPane({
         const tracking = term.modes.mouseTrackingMode !== "none";
         debugLog("link", `tab=${tab} url open tracking=${tracking}`);
         if (!tracking) invoke("open_url", { url }).catch(logFailure("open_url"));
-      }, profile.startsWith("wsl:")),
+      }, linuxShell),
     ];
     let pendingStart: number | null = null;
     let pending: { cmd: string; cwd: string } | null = null;
@@ -1083,6 +1086,7 @@ export function TerminalPane({
         if (separator !== "off") {
           term.registerDecoration({ marker: term.registerMarker(0), width: term.cols })?.onRender((element) => {
             element.classList.add("tm-sep", `tm-sep-${separator}`, exit === 0 ? "tm-sep-ok" : "tm-sep-fail");
+            element.classList.toggle("tm-sep-edge", linuxShell);
           });
         }
         onCommandRef.current(exit, ms);

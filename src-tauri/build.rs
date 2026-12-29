@@ -23,6 +23,10 @@ fn copy_vendor(src: &str, dest: &Path) {
 fn main() {
     tauri_build::build();
 
+    // ConPTY is the Windows terminal; cargo sets this variable for a Windows target only.
+    if env::var_os("CARGO_CFG_WINDOWS").is_none() {
+        return;
+    }
     println!("cargo:rerun-if-changed={VENDOR_DIR}");
     let dir = profile_dir();
     let x64_dir = dir.join("x64");

@@ -1,13 +1,9 @@
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::fs;
 use std::io::{Read, Write};
-use std::os::windows::process::CommandExt;
-use std::path::Path;
-use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -15,11 +11,8 @@ use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, Master
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 
-use crate::{applog, persist};
+use crate::{applog, persist, platform};
 
-const BASH: &str = r"C:\Program Files\Git\bin\bash.exe";
-/// Process creation flag that starts a child process without a console window.
-pub(crate) const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const READ_BUF: usize = 16 * 1024;
 const FLUSH_MIN: usize = 4096;
 const CAP: usize = 65536;
@@ -32,10 +25,10 @@ const MAIN_WINDOW: &str = "main";
 /// Control characters are dropped from what it prints: a `.git/HEAD` or a folder name from someone else could
 /// carry escape sequences. The branch keeps printable characters only. The folder must stay a real path, so it loses
 /// only control characters: in the C locale, or after an invalid byte, bash does not see C1 (U+0080-U+009F) as one.
-const BASH_TITLE_HOOK: &str = r#"__tm_x=$?; history -a; [[ -n $__tm_t ]] || { __tm_t=1; __tm_title() { local d=$PWD h=; while [ -n "$d" ]; do [ -f "$d/.git/HEAD" ] && { read -r h < "$d/.git/HEAD"; break; }; d=${d%/*}; done; case $h in 'ref: refs/heads/'*) h=${h#ref: refs/heads/};; *) h=${h:0:7};; esac; printf '\033]0;TM|%s|%s\007' "${PWD//[[:cntrl:]]/}" "${h//[^[:print:]]/}"; }; for __tm_c in cd pushd popd; do declare -F $__tm_c >/dev/null || eval "$__tm_c() { builtin $__tm_c \"\$@\" || return; (( BASH_SUBSHELL )) || __tm_title; }"; done; }; __tm_title; printf '\033]133;D;%s\007\033]133;A\007' "$__tm_x""#;
-const PS1_INPUT_MARK: &str = r"[[ $PS1 == *'133;B'* ]] || PS1+='\[\e]133;B\a\]'";
-const CMD_PROMPT: &str = "$E]0;TM$B$P$B$E\\$P$G";
-const INHERITED_SESSION_MARKERS: [&str; 10] = [
+pub(crate) const BASH_TITLE_HOOK: &str = r#"__tm_x=$?; history -a; [[ -n $__tm_t ]] || { __tm_t=1; __tm_title() { local d=$PWD h=; while [ -n "$d" ]; do [ -f "$d/.git/HEAD" ] && { read -r h < "$d/.git/HEAD"; break; }; d=${d%/*}; done; case $h in 'ref: refs/heads/'*) h=${h#ref: refs/heads/};; *) h=${h:0:7};; esac; printf '\033]0;TM|%s|%s\007' "${PWD//[[:cntrl:]]/}" "${h//[^[:print:]]/}"; }; for __tm_c in cd pushd popd; do declare -F $__tm_c >/dev/null || eval "$__tm_c() { builtin $__tm_c \"\$@\" || return; (( BASH_SUBSHELL )) || __tm_title; }"; done; }; __tm_title; printf '\033]133;D;%s\007\033]133;A\007' "$__tm_x""#;
+pub(crate) const PS1_INPUT_MARK: &str = r"[[ $PS1 == *'133;B'* ]] || PS1+='\[\e]133;B\a\]'";
+/// Variables of the Claude session that started the app, which its shells must not inherit.
+pub(crate) const INHERITED_SESSION_MARKERS: [&str; 10] = [
     "CLAUDECODE",
     "CLAUDE_CODE_CHILD_SESSION",
     "CLAUDE_CODE_ENTRYPOINT",
@@ -58,6 +51,8 @@ struct Session {
     /// Input queue of the session's writer thread, so a shell that stops reading never blocks a command.
     input: Sender<Vec<u8>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
+    /// Set when the tab is closed, by the user or because its shell ended with 0 (see `read_loop`).
+    closed: Arc<AtomicBool>,
 }
 
 /// Writes queued input to the PTY in order until the session is removed or a write fails.
@@ -109,11 +104,14 @@ fn take_ready(buf: &mut Vec<u8>, idle: bool) -> Option<Vec<u8>> {
     }
 }
 
-fn read_loop(mut reader: Box<dyn Read + Send>, tx: Sender<Vec<u8>>) {
+/// Sends what the terminal prints to `tx` until the terminal ends. Once the tab is `closed`, it only drains it: on Linux
+/// a program the user detached lives on, and its output has nowhere to be shown.
+fn read_loop(mut reader: impl Read, tx: Sender<Vec<u8>>, closed: &AtomicBool) {
     let mut chunk = vec![0u8; READ_BUF];
     loop {
         match reader.read(&mut chunk) {
             Ok(0) => break,
+            Ok(_) if closed.load(Ordering::Relaxed) => {}
             Ok(n) => {
                 if tx.send(chunk[..n].to_vec()).is_err() {
                     break;
@@ -175,10 +173,12 @@ fn wait_loop(mut child: Box<dyn Child + Send + Sync>, id: u32, app: AppHandle, o
             return;
         }
     };
+    // The interface closes the tab of a shell that ended with 0, and keeps the others open to show the error.
+    let closes_tab = status.exit_code() == 0;
     let removed = app
         .state::<Sessions>()
         .lock()
-        .map(|mut map| map.remove(&id).is_some())
+        .map(|mut map| map.remove(&id).map(|session| session.closed.store(closes_tab, Ordering::Relaxed)).is_some())
         .unwrap_or(false);
     if !removed {
         return;
@@ -189,191 +189,12 @@ fn wait_loop(mut child: Box<dyn Child + Send + Sync>, id: u32, app: AppHandle, o
     }
 }
 
-fn system32(exe: &str) -> Result<String, String> {
-    std::env::var("SystemRoot")
-        .map(|root| format!(r"{root}\System32\{exe}"))
-        .map_err(|e| format!("reading SystemRoot failed: {e}"))
-}
-
-fn existing_system32(exe: &str) -> Option<String> {
-    match system32(exe) {
-        Ok(path) => Path::new(&path).exists().then_some(path),
-        Err(e) => {
-            applog::report("ERROR", "pty", &e);
-            None
-        }
-    }
-}
-
-fn is_distro_name(name: &str) -> bool {
-    !name.is_empty()
-        && !name.starts_with('-')
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
-}
-
-fn parse_wsl_list(raw: &[u8]) -> Vec<String> {
-    let bytes: Vec<u8> = raw.iter().copied().filter(|&b| b != 0).collect();
-    String::from_utf8_lossy(&bytes)
-        .lines()
-        .map(|line| line.trim_start_matches(['\u{FEFF}', '\u{FFFD}']).trim())
-        .filter(|name| is_distro_name(name))
-        .map(str::to_string)
-        .collect()
-}
-
-/// Longest a `wsl.exe` query may run; a cold WSL VM boots in a few seconds, a hung one never answers.
-const WSL_QUERY_TIMEOUT: Duration = Duration::from_secs(15);
-const WSL_QUERY_POLL: Duration = Duration::from_millis(20);
-
-/// Runs `command` like `Command::output` (stdout captured, stdin and stderr closed), killing it and failing with
-/// `TimedOut` once `timeout` passes. Meant for short outputs: stdout is read after the child exits.
-fn output_within(command: &mut Command, timeout: Duration) -> std::io::Result<Output> {
-    let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
-    let deadline = Instant::now() + timeout;
-    while child.try_wait()?.is_none() {
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "wsl.exe did not answer in time"));
-        }
-        thread::sleep(WSL_QUERY_POLL);
-    }
-    child.wait_with_output()
-}
-
-fn wsl_distros() -> Vec<String> {
-    let Some(wsl) = existing_system32("wsl.exe") else {
-        return Vec::new();
-    };
-    match output_within(
-        Command::new(wsl).args(["-l", "-q"]).env("WSL_UTF8", "1").creation_flags(CREATE_NO_WINDOW),
-        WSL_QUERY_TIMEOUT,
-    ) {
-        Ok(output) if output.status.success() => parse_wsl_list(&output.stdout),
-        Ok(output) => {
-            applog::report("WARN", "pty", &format!("listing WSL distros failed: {}", output.status));
-            Vec::new()
-        }
-        Err(e) => {
-            applog::report("WARN", "pty", &format!("listing WSL distros failed: {e}"));
-            Vec::new()
-        }
-    }
-}
-
-/// Returns the WSL distributions installed on this machine, listed once per process; empty when listing fails.
-pub(crate) fn installed_distros() -> &'static [String] {
-    static DISTROS: OnceLock<Vec<String>> = OnceLock::new();
-    DISTROS.get_or_init(wsl_distros)
-}
-
-/// Returns the Linux home directory of the installed WSL `distro`, or None when the distro is unknown
-/// or its reported home is not a safe `/`-rooted path. A found home is cached for the process lifetime.
-pub(crate) fn wsl_home(distro: &str) -> Option<String> {
-    static HOMES: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    let homes = HOMES.get_or_init(Mutex::default);
-    let key = distro.to_ascii_lowercase();
-    if let Some(home) = homes.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
-        return Some(home);
-    }
-    let home = query_wsl_home(distro)?;
-    if let Ok(mut cache) = homes.lock() {
-        cache.insert(key, home.clone());
-    }
-    Some(home)
-}
-
-fn query_wsl_home(distro: &str) -> Option<String> {
-    if !is_distro_name(distro) || !installed_distros().iter().any(|name| name.eq_ignore_ascii_case(distro)) {
-        return None;
-    }
-    let wsl = existing_system32("wsl.exe")?;
-    let output = match output_within(
-        Command::new(wsl)
-            .args(["-d", distro, "--cd", "~", "-e", "pwd"])
-            .env("WSL_UTF8", "1")
-            .creation_flags(CREATE_NO_WINDOW),
-        WSL_QUERY_TIMEOUT,
-    ) {
-        Ok(output) if output.status.success() => output,
-        Ok(output) => {
-            applog::report("WARN", "pty", &format!("reading WSL home of {distro} failed: {}", output.status));
-            return None;
-        }
-        Err(e) => {
-            applog::report("WARN", "pty", &format!("reading WSL home of {distro} failed: {e}"));
-            return None;
-        }
-    };
-    let Ok(stdout) = String::from_utf8(output.stdout) else {
-        applog::report("WARN", "pty", &format!("WSL home of {distro} is not valid UTF-8"));
-        return None;
-    };
-    let home = stdout.trim();
-    if !home.starts_with('/') || !persist::is_safe_cwd(home) {
-        applog::report("WARN", "pty", &format!("WSL home of {distro} is not a safe Linux path"));
-        return None;
-    }
-    Some(home.to_string())
-}
-
-fn command_for(id: &str) -> Result<(String, Vec<String>), String> {
-    match id {
-        "bash" => Ok((BASH.to_string(), vec!["--login".to_string(), "-i".to_string()])),
-        "cmd" => Ok((system32("cmd.exe")?, Vec::new())),
-        _ => match id.strip_prefix("wsl:") {
-            Some(distro) if is_distro_name(distro) => {
-                Ok((system32("wsl.exe")?, vec!["-d".to_string(), distro.to_string()]))
-            }
-            _ => Err(format!("unknown profile {id}")),
-        },
-    }
-}
-
-fn wslenv_without_markers(inherited: Option<&str>) -> String {
-    inherited
-        .unwrap_or("")
-        .split(':')
-        .filter(|segment| !segment.is_empty())
-        .filter(|segment| {
-            let name = segment.split_once('/').map_or(*segment, |(name, _)| name);
-            !INHERITED_SESSION_MARKERS.contains(&name)
-        })
-        .chain(["PROMPT_COMMAND/u", "PS0/u"])
-        .collect::<Vec<_>>()
-        .join(":")
-}
-
-fn title_env(id: &str, history: Option<&str>) -> Vec<(&'static str, String)> {
-    match id {
-        "bash" => {
-            let mut env = vec![
-                ("PROMPT_COMMAND", format!("{BASH_TITLE_HOOK}; {PS1_INPUT_MARK}")),
-                ("PS0", r"\e]133;C\a".to_string()),
-            ];
-            if let Some(path) = history {
-                env.push(("HISTFILE", path.replace('\\', "/")));
-            }
-            env
-        }
-        "cmd" => vec![("PROMPT", CMD_PROMPT.to_string())],
-        _ if id.starts_with("wsl:") => {
-            let mut wslenv = wslenv_without_markers(std::env::var("WSLENV").ok().as_deref());
-            let mut env = vec![
-                ("PROMPT_COMMAND", format!("{BASH_TITLE_HOOK}; {PS1_INPUT_MARK}")),
-                ("PS0", r"\e]133;C\a".to_string()),
-            ];
-            if let Some(path) = history {
-                wslenv.push_str(":HISTFILE/p");
-                env.push(("HISTFILE", path.to_string()));
-            }
-            env.push(("WSLENV", wslenv));
-            env
-        }
-        _ => Vec::new(),
-    }
+/// The variables that make a bash report its prompt, folder, branch and commands (see `BASH_TITLE_HOOK`).
+pub(crate) fn bash_marks() -> Vec<(&'static str, String)> {
+    vec![
+        ("PROMPT_COMMAND", format!("{BASH_TITLE_HOOK}; {PS1_INPUT_MARK}")),
+        ("PS0", r"\e]133;C\a".to_string()),
+    ]
 }
 
 fn history_file(app: &AppHandle, tab: &str) -> Option<String> {
@@ -391,26 +212,6 @@ fn history_file(app: &AppHandle, tab: &str) -> Option<String> {
             applog::report("WARN", "pty", &format!("preparing shell history failed: {e}"));
             None
         }
-    }
-}
-
-/// Folder where a new shell starts: the saved `cwd` when it is an existing drive folder, else the user's home.
-/// A network path is refused before it is opened: a program can put one in `cwd` through the window title, and
-/// opening it would send the user's credentials to that server.
-fn start_dir(profile: &str, cwd: Option<&str>) -> Option<OsString> {
-    let dir = match profile {
-        "bash" | "cmd" => cwd.and_then(persist::windows_dir),
-        _ => None,
-    };
-    dir.filter(|dir| Path::new(dir).is_dir())
-        .map(OsString::from)
-        .or_else(|| std::env::var_os("USERPROFILE"))
-}
-
-fn wsl_cd_args(cwd: Option<&str>) -> Vec<String> {
-    match cwd {
-        Some(dir) if dir.starts_with('/') => vec!["--cd".to_string(), dir.to_string()],
-        _ => Vec::new(),
     }
 }
 
@@ -556,24 +357,11 @@ fn write_session(sessions: &Sessions, id: u32, data: &[u8]) -> Result<(), String
     session.input.send(data.to_vec()).map_err(|_| format!("session {id} no longer accepts input"))
 }
 
-/// Lists the shell profiles installed on this machine as `(id, label)` pairs:
-/// Git Bash, then cmd, then one `wsl:<distro>` entry per WSL distribution. Async so the `wsl.exe` query
-/// (up to `WSL_QUERY_TIMEOUT`) never holds the UI thread.
+/// Lists the shell profiles installed on this machine as `(id, label)` pairs, the default first. Async so the
+/// `wsl.exe` query of Windows (up to 15 s) never holds the UI thread.
 #[tauri::command(async)]
 pub fn profiles() -> Vec<(String, String)> {
-    let mut list = Vec::new();
-    if Path::new(BASH).exists() {
-        list.push(("bash".to_string(), "Git Bash".to_string()));
-    }
-    if existing_system32("cmd.exe").is_some() {
-        list.push(("cmd".to_string(), "cmd".to_string()));
-    }
-    list.extend(
-        wsl_distros()
-            .into_iter()
-            .map(|name| (format!("wsl:{name}"), name)),
-    );
-    list
+    platform::profiles()
 }
 
 /// Closes the main window without raising a close request; the frontend calls it once its last tab
@@ -604,13 +392,10 @@ pub fn pty_spawn(
         .openpty(size(cols, rows))
         .map_err(|e| e.to_string())?;
     let reader = master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = master.take_writer().map_err(|e| e.to_string())?;
+    let writer = platform::pty_writer(master.as_ref())?;
 
-    let (program, mut args) = command_for(&profile)?;
     let cwd = cwd.filter(|dir| persist::is_safe_cwd(dir));
-    if profile.starts_with("wsl:") {
-        args.extend(wsl_cd_args(cwd.as_deref()));
-    }
+    let (program, args) = platform::shell_command(&profile, cwd.as_deref())?;
     let history = history_file(&app, &tab);
     let mut cmd = CommandBuilder::new(program);
     for name in INHERITED_SESSION_MARKERS.iter().chain(&INHERITED_DIR_VARS) {
@@ -629,22 +414,24 @@ pub fn pty_spawn(
         }
         Err(e) => applog::write("WARN", "pty", &format!("no Claude events dir for the hook: {e}")),
     }
-    for (key, value) in title_env(&profile, history.as_deref()) {
+    for (key, value) in platform::shell_env(&profile, history.as_deref()) {
         cmd.env(key, value);
     }
-    if let Some(dir) = start_dir(&profile, cwd.as_deref()) {
+    if let Some(dir) = platform::start_dir(&profile, cwd.as_deref()) {
         cmd.cwd(dir);
     }
     let child = slave.spawn_command(cmd).map_err(|e| e.to_string())?;
     drop(slave);
     if let Some(pid) = child.process_id() {
-        if let Err(e) = crate::job::contain_shell(pid) {
+        if let Err(e) = platform::contain_shell(pid) {
             applog::write("ERROR", "pty", &format!("shell job assign failed profile={profile}: {e}"));
         }
     }
 
     let (tx, rx) = mpsc::channel();
-    thread::spawn(move || read_loop(reader, tx));
+    let closed = Arc::new(AtomicBool::new(false));
+    let tab_closed = Arc::clone(&closed);
+    thread::spawn(move || read_loop(reader, tx, &tab_closed));
     thread::spawn(move || flush_loop(rx, on_output));
 
     let id = sessions.next.fetch_add(1, Ordering::Relaxed);
@@ -657,6 +444,7 @@ pub fn pty_spawn(
             master,
             input,
             killer,
+            closed,
         },
     );
     applog::write(
@@ -752,19 +540,46 @@ pub fn pty_resize(id: u32, cols: u16, rows: u16, sessions: State<'_, Sessions>) 
 #[tauri::command]
 pub fn pty_kill(id: u32, sessions: State<'_, Sessions>) -> Result<(), String> {
     let mut session = sessions.lock()?.remove(&id).ok_or_else(|| missing(id))?;
+    session.closed.store(true, Ordering::Relaxed);
     // portable-pty 0.9.0's Windows killer inverts TerminateProcess's result (Err on success),
     // so the result carries no signal; the app's kill-on-close job still reaps a survivor.
+    // On Linux it is a SIGHUP, which bash passes to its jobs.
     let _ = session.killer.kill();
     Ok(())
+}
+
+/// Ends the shell of every session as `pty_kill` does, before the app ends. For Linux: a bash that finds its terminal
+/// closed before the hangup signal reaches it leaves its background jobs running. On Windows the app's job ends them.
+pub(crate) fn end_shells(sessions: &Sessions) {
+    match sessions.lock() {
+        Ok(mut map) => {
+            for (_, mut session) in map.drain() {
+                let _ = session.killer.kill();
+            }
+        }
+        Err(e) => applog::report("WARN", "pty", &format!("ending the shells failed: {e}")),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        debug_log_on, describe_input, follow_debug_setting, is_mouse_noise, newest_half, take_ready, CAP, FLUSH_MIN,
-        INPUT_DIAG_ON,
+        debug_log_on, describe_input, follow_debug_setting, is_mouse_noise, newest_half, read_loop, take_ready, CAP,
+        FLUSH_MIN, INPUT_DIAG_ON,
     };
-    use std::sync::atomic::Ordering;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+
+    #[test]
+    fn read_loop_sends_the_output_only_while_the_tab_is_open() {
+        for (closed, expected) in [(false, vec![b"text".to_vec()]), (true, Vec::new())] {
+            let (tx, rx) = mpsc::channel();
+
+            read_loop(&b"text"[..], tx, &AtomicBool::new(closed));
+
+            assert_eq!(rx.iter().collect::<Vec<_>>(), expected, "closed={closed}");
+        }
+    }
 
     #[test]
     fn debug_log_on_only_for_a_true_debug_log_field() {
@@ -896,139 +711,9 @@ mod tests {
 
 #[cfg(test)]
 mod profile_tests {
-    use super::{
-        command_for, is_distro_name, is_session_name, is_worktree_name, output_within, parse_wsl_list, start_dir,
-        title_env, wsl_cd_args, wslenv_without_markers, BASH,
-        BASH_TITLE_HOOK, CREATE_NO_WINDOW, PS1_INPUT_MARK,
-    };
-    use std::os::windows::process::CommandExt;
+    use super::{is_session_name, is_worktree_name, BASH_TITLE_HOOK};
+    use crate::platform::BASH;
     use std::process::Command;
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn accepts_plain_distro_names() {
-        let input_names = ["Ubuntu", "Ubuntu-24.04", "kali_linux", "Debian.12"];
-
-        let actual: Vec<bool> = input_names.iter().map(|name| is_distro_name(name)).collect();
-
-        assert_eq!(actual, vec![true; 4]);
-    }
-
-    #[test]
-    fn rejects_unsafe_distro_names() {
-        let input_names = ["", "-d", "--exec", "Ubuntu;calc", "a b", "Ubuntu&x", "../x"];
-
-        let actual: Vec<bool> = input_names.iter().map(|name| is_distro_name(name)).collect();
-
-        assert_eq!(actual, vec![false; 7]);
-    }
-
-    #[test]
-    fn parses_utf16le_wsl_list_with_bom() {
-        let input_raw: Vec<u8> = "\u{FEFF}Ubuntu\r\n-bad\r\n\r\nDebian\r\n"
-            .encode_utf16()
-            .flat_map(u16::to_le_bytes)
-            .collect();
-
-        let actual = parse_wsl_list(&input_raw);
-
-        assert_eq!(actual, vec!["Ubuntu".to_string(), "Debian".to_string()]);
-    }
-
-    #[test]
-    fn parses_utf8_wsl_list() {
-        let input_raw = b"Ubuntu\nkali-linux\n";
-
-        let actual = parse_wsl_list(input_raw);
-
-        assert_eq!(actual, vec!["Ubuntu".to_string(), "kali-linux".to_string()]);
-    }
-
-    #[test]
-    fn maps_bash_profile_to_git_bash_login_shell() {
-        let actual = command_for("bash");
-
-        assert_eq!(actual, Ok((BASH.to_string(), vec!["--login".to_string(), "-i".to_string()])));
-    }
-
-    #[test]
-    fn maps_wsl_profile_to_distro_argument() {
-        let actual = command_for("wsl:Ubuntu").map(|(program, args)| (program.ends_with(r"\System32\wsl.exe"), args));
-
-        assert_eq!(actual, Ok((true, vec!["-d".to_string(), "Ubuntu".to_string()])));
-    }
-
-    #[test]
-    fn rejects_unknown_and_unsafe_profiles() {
-        let input_ids = ["powershell", "pwsh", "wsl:", "wsl:-e", "wsl:Ubuntu;calc", ""];
-
-        let actual: Vec<bool> = input_ids.iter().map(|id| command_for(id).is_err()).collect();
-
-        assert_eq!(actual, vec![true; 6]);
-    }
-
-    #[test]
-    fn title_env_sets_hook_per_profile() {
-        let input_history = Some("C:\\data\\tabs\\1.history");
-
-        let actual_bash = title_env("bash", input_history);
-        let actual_bash_keys: Vec<&str> = actual_bash.iter().map(|(key, _)| *key).collect();
-        let actual_cmd: Vec<&str> = title_env("cmd", input_history).iter().map(|(key, _)| *key).collect();
-        let actual_wsl = title_env("wsl:Ubuntu", input_history);
-        let actual_other = title_env("unknown", input_history);
-
-        assert_eq!(actual_bash_keys, vec!["PROMPT_COMMAND", "PS0", "HISTFILE"]);
-        assert!(actual_bash[1].1.contains("133;C"));
-        assert_eq!(actual_bash[2].1, "C:/data/tabs/1.history");
-        assert_eq!(actual_cmd, vec!["PROMPT"]);
-        assert!(actual_wsl.iter().any(|(key, value)| *key == "WSLENV"
-            && value.contains("PROMPT_COMMAND/u:PS0/u")
-            && value.ends_with("HISTFILE/p")));
-        assert!(actual_wsl.iter().any(|(key, value)| *key == "PS0" && value.contains("133;C")));
-        assert!(actual_other.is_empty());
-    }
-
-    #[test]
-    fn prompt_command_appends_input_mark_for_bash_and_wsl() {
-        let expected = format!("{BASH_TITLE_HOOK}; {PS1_INPUT_MARK}");
-
-        let actual_bash = title_env("bash", None);
-        let actual_wsl = title_env("wsl:Ubuntu", None);
-
-        assert_eq!(actual_bash[0].1, expected);
-        assert!(PS1_INPUT_MARK.starts_with("[[ $PS1 == *'133;B'* ]] ||"));
-        assert!(actual_wsl.iter().any(|(key, value)| *key == "PROMPT_COMMAND" && *value == expected));
-    }
-
-    #[test]
-    fn wsl_cd_args_pass_only_linux_dirs_as_one_argument() {
-        assert_eq!(wsl_cd_args(Some("/mnt/c/Program Files")), vec!["--cd", "/mnt/c/Program Files"]);
-        assert!(wsl_cd_args(Some("C:\\Users\\me")).is_empty());
-        assert!(wsl_cd_args(None).is_empty());
-    }
-
-    #[test]
-    fn output_within_kills_a_command_that_outlives_the_timeout() {
-        let mut slow = Command::new(r"C:\Windows\System32\ping.exe");
-        slow.args(["-n", "30", "127.0.0.1"]).creation_flags(CREATE_NO_WINDOW);
-        let started = Instant::now();
-
-        let actual = output_within(&mut slow, Duration::from_millis(300));
-
-        assert_eq!(actual.map(|_| ()).unwrap_err().kind(), std::io::ErrorKind::TimedOut);
-        assert!(started.elapsed() < Duration::from_secs(5));
-    }
-
-    #[test]
-    fn output_within_returns_the_output_of_a_quick_command() {
-        let mut quick = Command::new(r"C:\Windows\System32\cmd.exe");
-        quick.args(["/C", "echo hi"]).creation_flags(CREATE_NO_WINDOW);
-
-        let actual = output_within(&mut quick, Duration::from_secs(10)).unwrap();
-
-        assert!(actual.status.success());
-        assert_eq!(String::from_utf8_lossy(&actual.stdout).trim(), "hi");
-    }
 
     #[test]
     fn is_worktree_name_accepts_names_and_pr_numbers_only() {
@@ -1055,13 +740,6 @@ mod profile_tests {
     }
 
     #[test]
-    fn title_env_without_history_skips_histfile() {
-        let actual: Vec<&str> = title_env("bash", None).iter().map(|(key, _)| *key).collect();
-
-        assert_eq!(actual, vec!["PROMPT_COMMAND", "PS0"]);
-    }
-
-    #[test]
     fn bash_title_hook_reports_exit_before_title() {
         assert!(BASH_TITLE_HOOK.starts_with("__tm_x=$?; history -a;"));
         assert!(BASH_TITLE_HOOK.contains("133;D;"));
@@ -1070,19 +748,21 @@ mod profile_tests {
 
     #[test]
     fn bash_title_hook_reports_a_cd_on_the_command_line_and_keeps_the_exit_status() {
-        let script = r#"cd /c; false; eval "$TM_HOOK"; cd /c/Windows && echo RUN; x=$(cd /c && pwd); cd /nope 2>/dev/null; echo "status=$? x=$x"; echo SAME"#;
+        let (first, second) = if cfg!(windows) { ("/c", "/c/Windows") } else { ("/usr", "/usr/bin") };
+        let script = r#"cd "$TM_FIRST"; false; eval "$TM_HOOK"; cd "$TM_SECOND" && echo RUN; x=$(cd "$TM_FIRST" && pwd); cd /nope 2>/dev/null; echo "status=$? x=$x"; echo SAME"#;
         let mut bash = Command::new(BASH);
-        bash.args(["-c", script]).env("TM_HOOK", BASH_TITLE_HOOK).creation_flags(CREATE_NO_WINDOW);
+        bash.args(["-c", script]).env("TM_HOOK", BASH_TITLE_HOOK).env("TM_FIRST", first).env("TM_SECOND", second);
 
-        let output = output_within(&mut bash, Duration::from_secs(10)).unwrap();
+        let output = bash.output().unwrap();
         let actual = String::from_utf8_lossy(&output.stdout);
 
         assert!(actual.contains("\x1b]133;D;1\x07"), "exit code reported: {actual:?}");
-        assert!(actual.contains("TM|/c/Windows|\x07RUN"), "cwd reported before the command: {actual:?}");
-        assert!(actual.contains("RUN\nstatus=1 x=/c\nSAME"), "cd status kept, subshell silent: {actual:?}");
+        assert!(actual.contains(&format!("TM|{second}|\x07RUN")), "cwd reported before the command: {actual:?}");
+        assert!(actual.contains(&format!("RUN\nstatus=1 x={first}\nSAME")), "cd status kept, subshell silent: {actual:?}");
         // `shell-prompt.ts` tells a prompt from a `cd` by this: only the prompt adds the mark after the title.
-        let prompt_title = actual.find("TM|/c|\x07").expect("prompt title");
-        assert!(actual[prompt_title..].starts_with("TM|/c|\x07\x1b]133;D;1\x07\x1b]133;A\x07"), "{actual:?}");
+        let title = format!("TM|{first}|\x07");
+        let prompt_title = actual.find(&title).expect("prompt title");
+        assert!(actual[prompt_title..].starts_with(&format!("{title}\x1b]133;D;1\x07\x1b]133;A\x07")), "{actual:?}");
         assert_eq!(actual.matches("\x1b]133;A\x07").count(), 1, "a cd prints no prompt mark: {actual:?}");
     }
 
@@ -1095,39 +775,13 @@ mod profile_tests {
         bash.args(["-c", r#"cd "$TM_DIR" && eval "$TM_HOOK""#])
             .env("TM_DIR", &dir)
             .env("TM_HOOK", BASH_TITLE_HOOK)
-            .env("LC_ALL", "C.UTF-8")
-            .creation_flags(CREATE_NO_WINDOW);
+            .env("LC_ALL", "C.UTF-8");
 
-        let output = output_within(&mut bash, Duration::from_secs(10)).unwrap();
+        let output = bash.output().unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
         let actual = String::from_utf8_lossy(&output.stdout);
 
         assert!(actual.contains("-a\u{f1}|ma\u{f1}ana]0;x2J\x07\x1b]133;D;0\x07"), "{actual:?}");
         assert!(!actual.contains('\u{9b}'), "{actual:?}");
-    }
-
-    #[test]
-    fn start_dir_opens_an_existing_drive_folder_and_never_a_network_path() {
-        let home = std::env::var_os("USERPROFILE");
-        assert_ne!(home, Some(r"C:\Windows".into()));
-
-        for profile in ["bash", "cmd"] {
-            assert_eq!(start_dir(profile, Some(r"C:\Windows")), Some(r"C:\Windows".into()), "{profile}");
-            // It exists, so only the check of the path can refuse it, as it must for `\\server\share`.
-            assert_eq!(start_dir(profile, Some(r"\\?\C:\Windows")), home, "{profile}");
-            assert_eq!(start_dir(profile, Some(r"C:\tm-missing-folder")), home, "{profile}");
-            assert_eq!(start_dir(profile, None), home, "{profile}");
-        }
-        assert_eq!(start_dir("wsl:Ubuntu", Some(r"C:\Windows")), home);
-    }
-
-    #[test]
-    fn wslenv_without_markers_drops_session_markers() {
-        let input = Some("FOO/u:CLAUDECODE:CLAUDE_CODE_SESSION_ID/u::BAR");
-
-        let actual = wslenv_without_markers(input);
-
-        assert_eq!(actual, "FOO/u:BAR:PROMPT_COMMAND/u:PS0/u");
-        assert_eq!(wslenv_without_markers(None), "PROMPT_COMMAND/u:PS0/u");
     }
 }

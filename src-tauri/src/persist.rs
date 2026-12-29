@@ -7,7 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 
-use crate::{applog, pty};
+use crate::{applog, platform, pty};
 
 const STATE_FILE: &str = "state.json";
 const STATE_BACKUP: &str = "state.json.bak";
@@ -97,20 +97,6 @@ pub(crate) fn is_safe_cwd(cwd: &str) -> bool {
     cwd.chars().count() <= MAX_CWD_LEN && !cwd.chars().any(|c| c < '\u{20}' || c == '\u{7f}')
 }
 
-pub(crate) fn git_bash_to_windows(path: &str) -> Option<String> {
-    let mut chars = path.strip_prefix('/')?.chars();
-    let drive = chars.next().filter(char::is_ascii_alphabetic)?;
-    let tail = chars.as_str();
-    if !tail.is_empty() && !tail.starts_with('/') {
-        return None;
-    }
-    Some(format!(
-        "{}:\\{}",
-        drive.to_ascii_uppercase(),
-        tail.trim_start_matches('/').replace('/', "\\")
-    ))
-}
-
 pub(crate) fn stale_tab_files(names: &[String], tab_ids: &[String], next_id: u64) -> Vec<String> {
     names
         .iter()
@@ -171,24 +157,6 @@ fn prune_tab_files(dir: &Path, tab_ids: &[String], next_id: u64) {
     }
 }
 
-/// True when `path` starts with a drive letter, a colon and a backslash (`X:\`).
-pub(crate) fn is_drive_path(path: &str) -> bool {
-    let bytes = path.as_bytes();
-    bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\'
-}
-
-/// Maps a safe Git Bash (`/x/...`) or drive (`X:\...`, `X:/...`) `cwd` to a Windows directory; `None` otherwise.
-pub(crate) fn windows_dir(cwd: &str) -> Option<String> {
-    if !is_safe_cwd(cwd) {
-        return None;
-    }
-    if cwd.starts_with('/') {
-        return git_bash_to_windows(cwd);
-    }
-    let backslashed = cwd.replace('/', "\\");
-    is_drive_path(&backslashed).then_some(backslashed)
-}
-
 /// Returns the first ancestor of `dir`, itself included, that contains a `.git` file or directory.
 pub(crate) fn git_root(dir: &Path) -> Option<PathBuf> {
     dir.ancestors()
@@ -236,7 +204,7 @@ pub fn record_command(app: AppHandle, cmd: String, cwd: String, exit: i32) -> Re
     if !is_safe_cwd(&cwd) {
         return Err(logged("invalid cwd".to_string()));
     }
-    let git_root = windows_dir(&cwd)
+    let git_root = platform::local_dir(&cwd)
         .and_then(|dir| git_root(Path::new(&dir)))
         .map(|root| root.to_string_lossy().into_owned());
     let ts = SystemTime::now()
@@ -467,23 +435,6 @@ mod tests {
         assert!(!is_safe_cwd("/c/Users\n/me"));
         assert!(!is_safe_cwd("/c/\u{1b}]0;x"));
         assert!(!is_safe_cwd(&"a".repeat(MAX_CWD_LEN + 1)));
-    }
-
-    #[test]
-    fn git_bash_to_windows_maps_drive_paths() {
-        assert_eq!(git_bash_to_windows("/c/Users/me").as_deref(), Some(r"C:\Users\me"));
-        assert_eq!(git_bash_to_windows("/d").as_deref(), Some(r"D:\"));
-        assert_eq!(git_bash_to_windows("/usr/bin"), None);
-        assert_eq!(git_bash_to_windows("c/Users"), None);
-    }
-
-    #[test]
-    fn windows_dir_accepts_drive_and_git_bash_paths_only() {
-        assert_eq!(windows_dir("/c/work").as_deref(), Some(r"C:\work"));
-        assert_eq!(windows_dir(r"C:\work").as_deref(), Some(r"C:\work"));
-        assert_eq!(windows_dir("C:/Users/me/work").as_deref(), Some(r"C:\Users\me\work"));
-        assert_eq!(windows_dir(r"relative\dir"), None);
-        assert_eq!(windows_dir("/c/work\n"), None);
     }
 
     #[test]

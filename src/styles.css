@@ -64,6 +64,11 @@ input {
   opacity: 0.35;
 }
 
+/* The prompt of a Linux shell has no blank row above it, as that of Git Bash has: the line would cross its text. */
+.tm-sep-edge::after {
+  top: 0;
+}
+
 .tm-sep-center::after {
   left: 50%;
   transform: translateX(-50%);

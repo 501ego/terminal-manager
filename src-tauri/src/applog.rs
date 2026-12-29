@@ -1,10 +1,11 @@
-use std::ffi::c_void;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
+
+use crate::platform;
 
 const LOG_FILE: &str = "app.log";
 /// Verbose trace the user switches on in the settings dialog; never written while that setting is off.
@@ -74,53 +75,18 @@ fn note_poll(now: Instant, slept: Duration) {
     }
 }
 
-type Handle = *mut c_void;
-
+/// A local date and time, laid out as the SYSTEMTIME that Windows fills.
 #[repr(C)]
 #[derive(Default)]
-struct SystemTime {
-    year: u16,
-    month: u16,
-    day_of_week: u16,
-    day: u16,
-    hour: u16,
-    minute: u16,
-    second: u16,
-    milliseconds: u16,
-}
-
-#[link(name = "kernel32")]
-extern "system" {
-    fn GetLocalTime(time: *mut SystemTime);
-    fn GetCurrentProcess() -> Handle;
-    fn TerminateProcess(process: Handle, exit_code: u32) -> i32;
-    fn GetProcessTimes(process: Handle, creation: *mut u64, exit: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
-    fn GetProcessHandleCount(process: Handle, count: *mut u32) -> i32;
-}
-
-#[link(name = "user32")]
-extern "system" {
-    fn IsHungAppWindow(window: Handle) -> i32;
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct ProcessMemoryCounters {
-    size: u32,
-    page_fault_count: u32,
-    peak_working_set_size: usize,
-    working_set_size: usize,
-    quota_peak_paged_pool_usage: usize,
-    quota_paged_pool_usage: usize,
-    quota_peak_non_paged_pool_usage: usize,
-    quota_non_paged_pool_usage: usize,
-    pagefile_usage: usize,
-    peak_pagefile_usage: usize,
-}
-
-#[link(name = "psapi")]
-extern "system" {
-    fn GetProcessMemoryInfo(process: Handle, counters: *mut ProcessMemoryCounters, size: u32) -> i32;
+pub(crate) struct LocalTime {
+    pub(crate) year: u16,
+    pub(crate) month: u16,
+    pub(crate) day_of_week: u16,
+    pub(crate) day: u16,
+    pub(crate) hour: u16,
+    pub(crate) minute: u16,
+    pub(crate) second: u16,
+    pub(crate) milliseconds: u16,
 }
 
 /// Records the process start instant that `app_ready` measures startup against.
@@ -133,13 +99,7 @@ pub(crate) fn set_dir(dir: PathBuf) {
     let _ = DIR.set(dir);
 }
 
-fn local_now() -> SystemTime {
-    let mut time = SystemTime::default();
-    unsafe { GetLocalTime(&mut time) };
-    time
-}
-
-fn iso_local(time: &SystemTime) -> String {
+fn iso_local(time: &LocalTime) -> String {
     format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}",
         time.year, time.month, time.day, time.hour, time.minute, time.second, time.milliseconds
@@ -170,7 +130,7 @@ fn append_line(path: &Path, line: &str, max_bytes: u64) {
 }
 
 fn line_now(level: &str, area: &str, message: &str) -> String {
-    format_line(&iso_local(&local_now()), level, area, message)
+    format_line(&iso_local(&platform::local_time()), level, area, message)
 }
 
 /// Appends one line to `app.log`, waiting for any concurrent writer.
@@ -231,7 +191,7 @@ pub(crate) fn begin_command(command: &str) {
 pub(crate) fn end_command(command: &str, elapsed: Duration) {
     *CURRENT.lock().unwrap_or_else(PoisonError::into_inner) = None;
     let millis = elapsed.as_millis();
-    let time = iso_local(&local_now());
+    let time = iso_local(&platform::local_time());
     {
         let mut recent = RECENT.lock().unwrap_or_else(PoisonError::into_inner);
         if recent.len() >= RECENT_COMMANDS {
@@ -270,22 +230,9 @@ fn hang_report() -> String {
     format!("inside: {current}; recent (newest first): {}", tail.join(" | "))
 }
 
-/// Working set in MiB, CPU seconds (kernel + user) and open handles of this process.
-fn resource_use() -> (usize, u64, u32) {
-    let mut counters = ProcessMemoryCounters { size: std::mem::size_of::<ProcessMemoryCounters>() as u32, ..Default::default() };
-    let (mut created, mut exited, mut kernel, mut user, mut handles) = (0u64, 0u64, 0u64, 0u64, 0u32);
-    unsafe {
-        let process = GetCurrentProcess();
-        GetProcessMemoryInfo(process, &mut counters, counters.size);
-        GetProcessTimes(process, &mut created, &mut exited, &mut kernel, &mut user);
-        GetProcessHandleCount(process, &mut handles);
-    }
-    (counters.working_set_size / (1024 * 1024), (kernel + user) / 10_000_000, handles)
-}
-
-/// Watches the main window from a helper thread: logs when Windows marks it "not responding" (with the slowest
+/// Watches the main window from a helper thread: logs when `is_hung` says it is not responding (with the slowest
 /// recent UI-thread command) and when it recovers, and every few minutes the process memory and CPU use.
-pub(crate) fn start_hang_monitor(window: isize) {
+pub(crate) fn start_hang_monitor(is_hung: impl Fn() -> bool + Send + 'static) {
     let _ = std::thread::Builder::new().name("hang-monitor".into()).spawn(move || {
         let mut hung_since: Option<Instant> = None;
         let mut polls = 0u32;
@@ -295,8 +242,7 @@ pub(crate) fn start_hang_monitor(window: isize) {
             let now = Instant::now();
             note_poll(now, now.saturating_duration_since(before));
             polls = polls.wrapping_add(1);
-            let hung = unsafe { IsHungAppWindow(window as Handle) } != 0;
-            match (hung, hung_since) {
+            match (is_hung(), hung_since) {
                 (true, None) => {
                     hung_since = Some(Instant::now());
                     write("WARN", "hang", &format!("window not responding; {}", hang_report()));
@@ -312,7 +258,7 @@ pub(crate) fn start_hang_monitor(window: isize) {
                 _ => {}
             }
             if polls.is_multiple_of(STATS_EVERY_POLLS) {
-                let (memory_mib, cpu_seconds, handles) = resource_use();
+                let (memory_mib, cpu_seconds, handles) = platform::resource_use();
                 write("INFO", "stats", &format!("working_set_mib={memory_mib} cpu_s={cpu_seconds} handles={handles}"));
             }
         }
@@ -343,8 +289,7 @@ pub(crate) fn start_watchdog() {
     let _ = std::thread::Builder::new().spawn(|| {
         std::thread::sleep(WATCHDOG_DELAY);
         try_write("WARN", "app", "watchdog fired");
-        unsafe { TerminateProcess(GetCurrentProcess(), 0) };
-        std::process::exit(0);
+        platform::end_process();
     });
 }
 
@@ -378,7 +323,7 @@ mod tests {
 
     #[test]
     fn iso_local_zero_pads_every_field() {
-        let input = SystemTime { year: 2026, month: 1, day: 2, hour: 3, minute: 4, second: 5, milliseconds: 6, ..Default::default() };
+        let input = LocalTime { year: 2026, month: 1, day: 2, hour: 3, minute: 4, second: 5, milliseconds: 6, ..Default::default() };
 
         assert_eq!(iso_local(&input), "2026-01-02T03:04:05.006");
     }

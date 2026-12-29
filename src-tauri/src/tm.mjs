@@ -28,7 +28,7 @@ const COMMANDS = {
     usage: "open --cwd <folder> [--claude <session name>] [--section <name|id>]",
     example: 'open --cwd "C:/work/api" --claude "API tests" --section "Backend"',
     about: [
-      "Adds a Git Bash tab in the background: the user stays in the tab they are in. The reply has the new tab's id.",
+      "Adds a bash tab in the background: the user stays in the tab they are in. The reply has the new tab's id.",
       "--cwd: absolute path of a folder that exists.",
       "--claude: starts Claude there, in a session with that name, up to 64 characters: English or Spanish letters",
       "  (accents too), digits, spaces and . _ -, starting with a letter or digit.",

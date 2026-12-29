@@ -131,7 +131,7 @@ function openTab(state: State, request: Extract<AgentRequest, { op: "open" }>, i
       type: "addBackground",
       // cmd does not tell when a command starts, so `close` would refuse the tab that Claude itself opened.
       profile: "bash",
-      title: claude ?? (cwd.split("\\").at(-1) || cwd),
+      title: claude ?? (cwd.split(/[\\/]/).at(-1) || cwd),
       cwd,
       sectionId: target?.section.id ?? null,
       command: claude === null ? undefined : { kind: "named", name: claude },

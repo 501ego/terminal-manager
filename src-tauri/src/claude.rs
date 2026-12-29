@@ -13,7 +13,7 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 use tauri::AppHandle;
 
-use crate::{applog, persist};
+use crate::{applog, persist, platform};
 
 /// Hook script source, written to the app data dir so the settings entry keeps a fixed path.
 const HOOK_SCRIPT: &str = include_str!("claude-hook.mjs");
@@ -190,14 +190,18 @@ fn read_tail(path: &Path, bytes: u64) -> Result<String, std::io::Error> {
     Ok(String::from_utf8_lossy(&buffer).into_owned())
 }
 
+/// `~/.claude/projects`, where Claude Code keeps its transcripts; `None` when the user's home is unknown.
+fn projects_dir() -> Option<PathBuf> {
+    Some(std::env::home_dir()?.join(".claude").join("projects"))
+}
+
 /// Returns the name of the Claude session whose transcript is `transcript`, or `None` when it has
 /// none yet or the path is not a session transcript under `~/.claude/projects`.
 #[tauri::command(async)]
 pub fn claude_title(transcript: String) -> Result<Option<String>, String> {
-    let Some(home) = std::env::var_os("USERPROFILE") else {
+    let Some(projects) = projects_dir() else {
         return Ok(None);
     };
-    let projects = PathBuf::from(home).join(".claude").join("projects");
     let Some(path) = transcript_under(&transcript, &projects) else {
         return Ok(None);
     };
@@ -382,7 +386,7 @@ fn list_sessions_cached(projects: &Path, max: usize) -> (Vec<ClaudeSession>, usi
         .map(|((_, id, modified, _), (cwd, title))| {
             let missing = cwd
                 .as_deref()
-                .is_some_and(|dir| persist::windows_dir(dir).is_none_or(|windows| !Path::new(&windows).is_dir()));
+                .is_some_and(|dir| platform::local_dir(dir).is_none_or(|local| !Path::new(&local).is_dir()));
             ClaudeSession { id, title, cwd, missing, modified }
         })
         .collect();
@@ -392,10 +396,9 @@ fn list_sessions_cached(projects: &Path, max: usize) -> (Vec<ClaudeSession>, usi
 /// Lists past Claude Code sessions under `~/.claude/projects`, newest first, at most `MAX_SESSIONS`.
 #[tauri::command(async)]
 pub fn claude_sessions() -> Result<Vec<ClaudeSession>, String> {
-    let Some(home) = std::env::var_os("USERPROFILE") else {
+    let Some(projects) = projects_dir() else {
         return Ok(Vec::new());
     };
-    let projects = PathBuf::from(home).join(".claude").join("projects");
     if !projects.is_dir() {
         return Ok(Vec::new());
     }
@@ -434,10 +437,7 @@ fn with_transcript(projects: &Path, ids: &[String]) -> Result<Vec<String>, std::
 /// `~/.claude/projects`. A session that ended before its first prompt never gets one.
 #[tauri::command(async)]
 pub fn claude_transcripts(ids: Vec<String>) -> Result<Vec<String>, String> {
-    let Some(home) = std::env::var_os("USERPROFILE") else {
-        return Err("USERPROFILE is not set".to_string());
-    };
-    let projects = PathBuf::from(home).join(".claude").join("projects");
+    let projects = projects_dir().ok_or("the home folder is unknown")?;
     if !projects.is_dir() {
         return Err(format!("{} not found", projects.display()));
     }
@@ -449,7 +449,7 @@ pub fn claude_transcripts(ids: Vec<String>) -> Result<Vec<String>, String> {
 /// Longest project folder name Claude Code keeps as is; longer names get a hash suffix this app does not compute.
 const MAX_PROJECT_NAME: usize = 200;
 
-/// The `~/.claude/projects` folder name Claude Code gives the Windows directory `dir`: every character
+/// The `~/.claude/projects` folder name Claude Code gives the directory `dir`: every character
 /// other than an ASCII letter or digit becomes `-` (`C:\Users\x\.claude` -> `C--Users-x--claude`).
 fn project_folder(dir: &str) -> String {
     dir.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect()
@@ -458,7 +458,7 @@ fn project_folder(dir: &str) -> String {
 /// Whether `session` belongs to the project of `cwd`: its transcript is in the project folder of `cwd`, or of a
 /// git worktree Claude made under it (`<cwd>\.claude\worktrees\<name>`). `claude -r <id>` finds a session of any
 /// project but runs it in the current folder, so a session of another project must not be offered there.
-/// A `cwd` this app cannot map to a project folder (not a Windows path, or a name long enough to be hashed)
+/// A `cwd` this app cannot map to a project folder (not a folder of this system, or a name long enough to be hashed)
 /// answers true: unknown.
 fn resumable_in(projects: &Path, session: &str, cwd: &str) -> bool {
     let Some(folder) = known_folder(cwd) else {
@@ -477,10 +477,10 @@ fn resumable_in(projects: &Path, session: &str, cwd: &str) -> bool {
     })
 }
 
-/// The project folder name of `cwd`; `None` when this app cannot know it (not a Windows path, or a name long
-/// enough for Claude Code to hash).
+/// The project folder name of `cwd`; `None` when this app cannot know it (not a folder of this system, or a
+/// name long enough for Claude Code to hash).
 fn known_folder(cwd: &str) -> Option<String> {
-    let dir = persist::windows_dir(cwd)?;
+    let dir = platform::local_dir(cwd)?;
     let folder = project_folder(dir.trim_end_matches('\\'));
     (folder.len() <= MAX_PROJECT_NAME).then_some(folder)
 }
@@ -514,10 +514,9 @@ pub fn claude_resume_target(session: String, cwd: String, exclude: Vec<String>) 
     if !persist::is_uuid(&session) {
         return Err("invalid Claude session id".to_string());
     }
-    let Some(home) = std::env::var_os("USERPROFILE") else {
+    let Some(projects) = projects_dir() else {
         return Ok(Some(ResumeTarget { id: session, title: None }));
     };
-    let projects = PathBuf::from(home).join(".claude").join("projects");
     Ok(resume_target_in(&projects, &session, &cwd, &exclude))
 }
 
@@ -760,9 +759,10 @@ mod tests {
     fn resume_target_in_offers_the_own_session_here_else_the_folder_newest_not_running() {
         let input_root = history_root("target");
         const SESSION_C: &str = "c4e1f3a5-2b3c-4d4e-9f6a-7b8c9d0e1f2a";
-        write_transcript(&input_root.join("C--work-app"), SESSION, "{}");
-        let older = write_transcript(&input_root.join("C--work-api"), SESSION_B, &titled("Older"));
-        let newer = write_transcript(&input_root.join("C--work-api"), SESSION_C, &titled("Newer"));
+        let project = |cwd: &str| input_root.join(known_folder(cwd).expect("a folder of this system"));
+        write_transcript(&project("/c/work/app"), SESSION, "{}");
+        let older = write_transcript(&project("/c/work/api"), SESSION_B, &titled("Older"));
+        let newer = write_transcript(&project("/c/work/api"), SESSION_C, &titled("Newer"));
         let base = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
         let stamp = |path: &Path, secs: u64| {
             let file = fs::File::options().write(true).open(path).expect("open transcript");
@@ -786,15 +786,19 @@ mod tests {
     #[test]
     fn resumable_in_accepts_only_the_session_project_folder_or_its_worktrees() {
         let input_root = history_root("resumable");
-        write_transcript(&input_root.join("C--work-app"), SESSION, "{}");
-        write_transcript(&input_root.join("C--work-api--claude-worktrees-fix-1"), SESSION_B, "{}");
+        let (app, api) = if cfg!(windows) { ("C--work-app", "C--work-api") } else { ("-c-work-app", "-c-work-api") };
+        write_transcript(&input_root.join(app), SESSION, "{}");
+        write_transcript(&input_root.join(format!("{api}--claude-worktrees-fix-1")), SESSION_B, "{}");
 
         assert!(resumable_in(&input_root, SESSION, "/c/work/app"));
-        assert!(resumable_in(&input_root, SESSION, r"C:\work\app\"));
         assert!(!resumable_in(&input_root, SESSION, "/c/work/docs"));
         assert!(resumable_in(&input_root, SESSION_B, "/c/work/api"));
         assert!(!resumable_in(&input_root, SESSION_B, "/c/work/app"));
-        assert!(resumable_in(&input_root, SESSION, "/home/x/work"), "a WSL path is unknown, not foreign");
+        assert!(resumable_in(&input_root, SESSION, "work"), "a folder of another system is unknown, not foreign");
+        if cfg!(windows) {
+            assert!(resumable_in(&input_root, SESSION, r"C:\work\app\"));
+            assert!(resumable_in(&input_root, SESSION, "/home/x/work"), "a WSL path is unknown, not foreign");
+        }
         let _ = fs::remove_dir_all(&input_root);
     }
 
