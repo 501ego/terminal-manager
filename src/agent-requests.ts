@@ -124,6 +124,7 @@ function countTabs(count: number): string {
 
 function openTab(state: State, request: Extract<AgentRequest, { op: "open" }>, isQuiet: IsQuiet): AgentAnswer {
   const { cwd, claude } = request;
+  const like = state.tabs.find((tab) => tab.id === request.tab)?.claudeSession ?? null;
   const target = request.section === null ? null : targetSection(state, request.section);
   const actions: Action[] = [
     ...(target?.actions ?? []),
@@ -134,7 +135,7 @@ function openTab(state: State, request: Extract<AgentRequest, { op: "open" }>, i
       title: claude ?? (cwd.split(/[\\/]/).at(-1) || cwd),
       cwd,
       sectionId: target?.section.id ?? null,
-      command: claude === null ? undefined : { kind: "named", name: claude },
+      command: claude === null ? undefined : { kind: "named", name: claude, like },
     },
   ];
   const next = actions.reduce(reducer, state);

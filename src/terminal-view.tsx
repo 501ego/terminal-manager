@@ -1391,9 +1391,9 @@ export function TerminalPane({
       writeInput(sessionId, `/resume ${startCommand.session}`);
       termRef.current?.focus();
     } else if (startCommand.kind === "named") {
-      invoke("claude_named", { id: sessionId, name: startCommand.name }).catch(logFailure("claude_named"));
+      invoke("claude_named", { id: sessionId, name: startCommand.name, like: startCommand.like }).catch(logFailure("claude_named"));
     } else {
-      invoke("claude_worktree", { id: sessionId, name: startCommand.name }).catch(logFailure("claude_worktree"));
+      invoke("claude_worktree", { id: sessionId, name: startCommand.name, like: startCommand.like }).catch(logFailure("claude_worktree"));
     }
     onStartCommandDoneRef.current();
   }, [startCommand, sessionId, shellReady]);

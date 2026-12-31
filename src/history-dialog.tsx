@@ -27,7 +27,8 @@ function displayedTitle(session: ClaudeSession): string {
  * `folder`, Last 7 days) and by the typed query; in `tab` scope only the sessions of `folder`, with no chips, and the
  * session `running` in that tab is marked and cannot be picked. Up/Down select, Enter or a click calls `onResume` with
  * the session and its displayed title, Esc (wherever the focus is) or a click on the backdrop cancels; all restore the
- * focus held before opening and call `onClose`. Sessions whose folder no longer exists are marked.
+ * focus held before opening and call `onClose`. Sessions whose folder no longer exists are marked, and those of a Claude
+ * Code profile other than the one of `claude` alone show its name.
  */
 export function HistoryDialog({
   scope,
@@ -175,6 +176,11 @@ export function HistoryDialog({
                 </svg>
               </span>
               <span className="palette-label history-title">{displayedTitle(session)}</span>
+              {session.profile !== null && (
+                <span className="history-profile" title={`Claude profile ${session.profile}`}>
+                  {session.profile}
+                </span>
+              )}
               {session.cwd !== null && (
                 <span
                   className={session.missing ? "history-folder missing" : "history-folder"}

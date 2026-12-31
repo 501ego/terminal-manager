@@ -10,6 +10,7 @@ mod persist;
 #[cfg_attr(windows, path = "platform/windows.rs")]
 #[cfg_attr(unix, path = "platform/unix.rs")]
 mod platform;
+mod profiles;
 mod pty;
 
 /// Close interception switch; while unarmed every window close proceeds.
@@ -151,6 +152,7 @@ pub fn run() {
             claude::claude_title,
             claude::claude_sessions,
             claude::claude_transcripts,
+            claude::claude_same_profile,
             claude::claude_resume_target,
             persist::state_load,
             persist::state_save,

@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use tauri::AppHandle;
 
+use crate::profiles::{self, Profile};
 use crate::{applog, persist, platform};
 
 /// Hook script source, written to the app data dir so the settings entry keeps a fixed path.
@@ -58,6 +59,8 @@ pub struct ClaudeSession {
     cwd: Option<String>,
     missing: bool,
     modified: u64,
+    /// Name of its Claude Code profile; `None` for the one that `claude` alone uses.
+    profile: Option<String>,
 }
 
 /// One Claude Code hook event, as the hook script writes it.
@@ -109,32 +112,14 @@ pub(crate) fn register_hook(root: &Path) {
     if !script.is_file() {
         return;
     }
-    for dir in std::env::home_dir().map(|home| profile_dirs(&home)).unwrap_or_default() {
-        let path = dir.join("settings.json");
+    for profile in profiles::all() {
+        let path = profile.dir().join("settings.json");
         match register_hook_in(&path, &script) {
             Ok(true) => applog::write("INFO", "claude", &format!("hook registered in {}", path.display())),
             Ok(false) => {}
             Err(e) => applog::report("WARN", "claude", &format!("hook not registered in {}: {e}", path.display())),
         }
     }
-}
-
-/// The Claude Code config folders in `home`: `.claude`, and any `.claude-<name>` that `CLAUDE_CONFIG_DIR` has pointed to,
-/// told from the folders of other tools by its `projects` folder.
-fn profile_dirs(home: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(home) else {
-        return Vec::new();
-    };
-    entries
-        .flatten()
-        .filter(|entry| {
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            name == ".claude" || name.starts_with(".claude-")
-        })
-        .map(|entry| entry.path())
-        .filter(|dir| dir.join("projects").is_dir())
-        .collect()
 }
 
 /// Registers `script` in the settings file `path`; whether that changed it.
@@ -284,19 +269,16 @@ fn read_tail(path: &Path, bytes: u64) -> Result<String, std::io::Error> {
     Ok(String::from_utf8_lossy(&buffer).into_owned())
 }
 
-/// `~/.claude/projects`, where Claude Code keeps its transcripts; `None` when the user's home is unknown.
-fn projects_dir() -> Option<PathBuf> {
-    Some(std::env::home_dir()?.join(".claude").join("projects"))
+/// The `projects` folder of every Claude Code profile that has one.
+fn projects_dirs() -> Vec<PathBuf> {
+    profiles::all().iter().map(Profile::projects).filter(|dir| dir.is_dir()).collect()
 }
 
 /// Returns the name of the Claude session whose transcript is `transcript`, or `None` when it has
-/// none yet or the path is not a session transcript under `~/.claude/projects`.
+/// none yet or the path is not a session transcript of a Claude Code profile.
 #[tauri::command(async)]
 pub fn claude_title(transcript: String) -> Result<Option<String>, String> {
-    let Some(projects) = projects_dir() else {
-        return Ok(None);
-    };
-    let Some(path) = transcript_under(&transcript, &projects) else {
+    let Some(path) = projects_dirs().iter().find_map(|projects| transcript_under(&transcript, projects)) else {
         return Ok(None);
     };
     match read_tail(&path, TITLE_TAIL_BYTES) {
@@ -481,33 +463,45 @@ fn list_sessions_cached(projects: &Path, max: usize) -> (Vec<ClaudeSession>, usi
             let missing = cwd
                 .as_deref()
                 .is_some_and(|dir| platform::local_dir(dir).is_none_or(|local| !Path::new(&local).is_dir()));
-            ClaudeSession { id, title, cwd, missing, modified }
+            ClaudeSession { id, title, cwd, missing, modified, profile: None }
         })
         .collect();
     (sessions, skipped, hits)
 }
 
-/// Lists past Claude Code sessions under `~/.claude/projects`, newest first, at most `MAX_SESSIONS`.
+/// Lists the past Claude Code sessions of every profile, newest first, at most `MAX_SESSIONS`.
 #[tauri::command(async)]
 pub fn claude_sessions() -> Result<Vec<ClaudeSession>, String> {
-    let Some(projects) = projects_dir() else {
-        return Ok(Vec::new());
-    };
-    if !projects.is_dir() {
-        return Ok(Vec::new());
-    }
     let started = Instant::now();
-    let (sessions, skipped, cached) = list_sessions_cached(&projects, MAX_SESSIONS);
+    let mut sessions = Vec::new();
+    let (mut skipped, mut cached, mut profiles) = (0, 0, 0);
+    for profile in profiles::all().iter().filter(|profile| profile.projects().is_dir()) {
+        let (listed, failed, hits) = list_sessions_cached(&profile.projects(), MAX_SESSIONS);
+        sessions.extend(listed.into_iter().map(|session| ClaudeSession { profile: profile.label(), ..session }));
+        skipped += failed;
+        cached += hits;
+        profiles += 1;
+    }
+    let sessions = newest_of_each(sessions, MAX_SESSIONS);
     applog::write(
         "INFO",
         "claude",
         &format!(
-            "sessions listed={} skipped={skipped} cached={cached} ms={}",
+            "sessions listed={} profiles={profiles} skipped={skipped} cached={cached} ms={}",
             sessions.len(),
             started.elapsed().as_millis()
         ),
     );
     Ok(sessions)
+}
+
+/// The newest `max` of `sessions`, newest first; of a session that several profiles have, only its newest copy.
+fn newest_of_each(mut sessions: Vec<ClaudeSession>, max: usize) -> Vec<ClaudeSession> {
+    sessions.sort_by_key(|session| std::cmp::Reverse(session.modified));
+    let mut seen = HashSet::new();
+    sessions.retain(|session| seen.insert(session.id.clone()));
+    sessions.truncate(max);
+    sessions
 }
 
 /// The ids of `ids` that have a transcript `<id>.jsonl` in some project folder under `projects`.
@@ -527,17 +521,31 @@ fn with_transcript(projects: &Path, ids: &[String]) -> Result<Vec<String>, std::
         .collect())
 }
 
-/// Returns the session ids of `ids` that Claude Code can still resume: those with a transcript under
-/// `~/.claude/projects`. A session that ended before its first prompt never gets one.
+/// Returns the session ids of `ids` that Claude Code can still resume: those with a transcript in some profile. A session
+/// that ended before its first prompt never gets one.
 #[tauri::command(async)]
 pub fn claude_transcripts(ids: Vec<String>) -> Result<Vec<String>, String> {
-    let projects = projects_dir().ok_or("the home folder is unknown")?;
-    if !projects.is_dir() {
-        return Err(format!("{} not found", projects.display()));
+    let roots = projects_dirs();
+    if roots.is_empty() {
+        return Err("no Claude Code profile found".to_string());
     }
-    let alive = with_transcript(&projects, &ids).map_err(|e| format!("listing {} failed: {e}", projects.display()))?;
+    let mut alive = Vec::new();
+    for projects in &roots {
+        alive.extend(with_transcript(projects, &ids).map_err(|e| format!("listing {} failed: {e}", projects.display()))?);
+    }
     applog::write("INFO", "claude", &format!("transcripts checked={} alive={}", ids.len(), alive.len()));
     Ok(alive)
+}
+
+/// Whether sessions `a` and `b` are of the same Claude Code profile, so a Claude running one can `/resume` the other; also
+/// true when the profile of either is not known.
+#[tauri::command(async)]
+pub fn claude_same_profile(a: String, b: String) -> bool {
+    let profiles = profiles::all();
+    match (profiles::owner(&profiles, &a), profiles::owner(&profiles, &b)) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    }
 }
 
 /// Longest project folder name Claude Code keeps as is; longer names get a hash suffix this app does not compute.
@@ -588,14 +596,16 @@ pub struct ResumeTarget {
 
 /// The session to offer in `cwd` for a tab whose own session is `session`: that session when it belongs to `cwd`
 /// (see `resumable_in`), else the newest session of the project folder of `cwd` that is not in `exclude` (running
-/// in some tab), with its name; `None` when the folder has none.
-fn resume_target_in(projects: &Path, session: &str, cwd: &str, exclude: &[String]) -> Option<ResumeTarget> {
-    if resumable_in(projects, session, cwd) {
+/// in some tab), with its name; `None` when the folder has none. `roots` are the `projects` folders of the profiles.
+fn resume_target_in(roots: &[PathBuf], session: &str, cwd: &str, exclude: &[String]) -> Option<ResumeTarget> {
+    if roots.iter().any(|projects| resumable_in(projects, session, cwd)) {
         return Some(ResumeTarget { id: session.to_string(), title: None });
     }
-    let folder = projects.join(known_folder(cwd)?);
+    let folder = known_folder(cwd)?;
     let mut found = Vec::new();
-    session_files(&folder, &mut found, &mut 0);
+    for projects in roots {
+        session_files(&projects.join(&folder), &mut found, &mut 0);
+    }
     let (path, id, _, _) = found.into_iter().filter(|file| !exclude.contains(&file.1)).max_by_key(|file| file.2)?;
     let title = read_tail(&path, TITLE_TAIL_BYTES).ok().and_then(|text| title_in(&text));
     Some(ResumeTarget { id, title })
@@ -608,10 +618,11 @@ pub fn claude_resume_target(session: String, cwd: String, exclude: Vec<String>) 
     if !persist::is_uuid(&session) {
         return Err("invalid Claude session id".to_string());
     }
-    let Some(projects) = projects_dir() else {
+    let roots = projects_dirs();
+    if roots.is_empty() {
         return Ok(Some(ResumeTarget { id: session, title: None }));
-    };
-    Ok(resume_target_in(&projects, &session, &cwd, &exclude))
+    }
+    Ok(resume_target_in(&roots, &session, &cwd, &exclude))
 }
 
 #[cfg(test)]
@@ -663,15 +674,13 @@ mod tests {
     #[test]
     fn register_hook_in_creates_or_updates_the_settings_of_each_profile() {
         let home = std::env::temp_dir().join(format!("tm-profiles-test-{}", std::process::id()));
-        for dir in [".claude/projects", ".claude-work/projects", ".claude-other-tool", "claude/projects"] {
-            fs::create_dir_all(home.join(dir)).expect("create a folder");
+        let dirs = [home.join(".claude"), home.join("other")];
+        for dir in &dirs {
+            fs::create_dir_all(dir).expect("create a folder");
         }
         fs::write(home.join(".claude/settings.json"), r#"{"model":"opus"}"#).expect("write settings");
         let script = home.join(HOOK_FILE);
 
-        let mut dirs = profile_dirs(&home);
-        dirs.sort();
-        assert_eq!(dirs, [home.join(".claude"), home.join(".claude-work")]);
         for dir in &dirs {
             let path = dir.join("settings.json");
             assert_eq!(register_hook_in(&path, &script), Ok(true));
@@ -780,6 +789,23 @@ mod tests {
         let path = project.join(format!("{id}.jsonl"));
         fs::write(&path, text).expect("write transcript");
         path
+    }
+
+    #[test]
+    fn newest_of_each_merges_profiles_by_time_and_drops_older_copies() {
+        let session = |id: &str, modified, profile: Option<&str>| ClaudeSession {
+            id: id.to_string(),
+            title: None,
+            cwd: None,
+            missing: false,
+            modified,
+            profile: profile.map(str::to_string),
+        };
+        let input = vec![session("a", 5, None), session("b", 1, None), session("c", 9, Some("x")), session("a", 7, Some("x"))];
+
+        let actual = newest_of_each(input, 2);
+
+        assert_eq!(actual, [session("c", 9, Some("x")), session("a", 7, Some("x"))]);
     }
 
     #[test]
@@ -915,7 +941,7 @@ mod tests {
         stamp(&newer, 2);
         let target = |cwd: &str, exclude: &[&str]| {
             let exclude: Vec<String> = exclude.iter().map(|id| id.to_string()).collect();
-            resume_target_in(&input_root, SESSION, cwd, &exclude)
+            resume_target_in(std::slice::from_ref(&input_root), SESSION, cwd, &exclude)
         };
 
         assert_eq!(target("/c/work/app", &[]), Some(ResumeTarget { id: SESSION.to_string(), title: None }));

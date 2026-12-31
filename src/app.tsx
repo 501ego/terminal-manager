@@ -175,7 +175,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [historyScope, setHistoryScope] = useState<HistoryScope | null>(null);
-  const [switchAsk, setSwitchAsk] = useState<{ id: string; session: string } | null>(null);
+  const [switchAsk, setSwitchAsk] = useState<{ id: string; session: string; sameProfile: boolean } | null>(null);
   const [resumeSlot, setResumeSlot] = useState<HTMLElement | null>(null);
   const [paneMenu, setPaneMenu] = useState<{ id: string; top: number; left: number } | null>(null);
   const [dropPreview, setDropPreview] = useState<DropTarget | null>(null);
@@ -631,7 +631,17 @@ export function App() {
       dispatch({ type: "claudeRun", id: tab.id, command: { kind: "resume", session } });
       return;
     }
-    setSwitchAsk({ id: tab.id, session });
+    const ask = (sameProfile: boolean): void => setSwitchAsk({ id: tab.id, session, sameProfile });
+    if (tab.claudeActive !== true || tab.claudeSession === null) {
+      ask(true);
+      return;
+    }
+    invoke<boolean>("claude_same_profile", { a: tab.claudeSession, b: session })
+      .then(ask)
+      .catch((error: unknown) => {
+        logFailure("claude_same_profile")(error);
+        ask(true);
+      });
   };
   // Resume a past session of the active tab (see `resumeInTab`), and start Claude in a new git worktree.
   const claudeItems = (): PaletteItem[] => {
@@ -974,7 +984,7 @@ export function App() {
       )}
       {switchTab !== undefined && switchAsk !== null && (
         <CloseDialog
-          message={switchMessage(switchTab)}
+          message={switchMessage(switchTab, switchAsk.sameProfile)}
           confirmLabel="Open in new tab"
           onCancel={() => {
             debugLog("claude", `resume question tab=${switchTab.id} answer=cancel`);
@@ -986,7 +996,7 @@ export function App() {
             dispatch({ type: "addClaude", profile: switchTab.profile, title: switchTab.title, cwd: switchTab.cwd, command });
             setSwitchAsk(null);
           }}
-          saveLabel={canSwitchClaude(switchTab) ? "Switch here" : undefined}
+          saveLabel={canSwitchClaude(switchTab) && switchAsk.sameProfile ? "Switch here" : undefined}
           onSave={() => {
             debugLog("claude", `resume question tab=${switchTab.id} answer=switch`);
             dispatch({ type: "claudeRun", id: switchTab.id, command: { kind: "switch", session: switchAsk.session } });
@@ -1032,7 +1042,7 @@ export function App() {
           onSubmit={(name) => {
             const source = worktreeFor;
             setWorktreeFor(null);
-            dispatch({ type: "addClaude", profile: source.profile, title: name, cwd: source.cwd, command: { kind: "worktree", name } });
+            dispatch({ type: "addClaude", profile: source.profile, title: name, cwd: source.cwd, command: { kind: "worktree", name, like: source.claudeSession } });
           }}
         />
       )}

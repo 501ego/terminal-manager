@@ -11,7 +11,7 @@ use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, Master
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 
-use crate::{applog, persist, platform};
+use crate::{applog, persist, platform, profiles};
 
 const READ_BUF: usize = 16 * 1024;
 const FLUSH_MIN: usize = 4096;
@@ -53,6 +53,8 @@ struct Session {
     killer: Box<dyn ChildKiller + Send + Sync>,
     /// Set when the tab is closed, by the user or because its shell ended with 0 (see `read_loop`).
     closed: Arc<AtomicBool>,
+    /// The shell profile it runs.
+    profile: String,
 }
 
 /// Writes queued input to the PTY in order until the session is removed or a write fails.
@@ -445,6 +447,7 @@ pub fn pty_spawn(
             input,
             killer,
             closed,
+            profile: profile.clone(),
         },
     );
     applog::write(
@@ -463,16 +466,22 @@ pub fn pty_write(app: AppHandle, id: u32, data: String, sessions: State<'_, Sess
     write_session(&sessions, id, data.as_bytes())
 }
 
-/// Types ` claude -r <session>` into the shell of session `id`; `session` must be a Claude session uuid.
-/// The leading space absorbs the intermittent lost first character (open bug), and bash ignores it otherwise.
-#[tauri::command]
+/// Types `claude <args>` into the shell of session `id`, for the Claude Code profile of the Claude session `like` (see
+/// `profiles::command_line`).
+fn type_claude(app: &AppHandle, sessions: &Sessions, id: u32, like: Option<&str>, args: &str) -> Result<(), String> {
+    let shell = sessions.lock()?.get(&id).ok_or_else(|| missing(id))?.profile.clone();
+    let command = profiles::command_line(&shell, like.filter(|session| persist::is_uuid(session)), args)?;
+    log_input(app, id, command.as_bytes());
+    write_session(sessions, id, command.as_bytes())
+}
+
+/// Types `claude -r <session>` into the shell of session `id`; `session` must be a Claude session uuid.
+#[tauri::command(async)]
 pub fn claude_resume(app: AppHandle, id: u32, session: String, sessions: State<'_, Sessions>) -> Result<(), String> {
     if !persist::is_uuid(&session) {
         return Err("invalid Claude session id".to_string());
     }
-    let command = format!(" claude -r {session}\r");
-    log_input(&app, id, command.as_bytes());
-    write_session(&sessions, id, command.as_bytes())
+    type_claude(&app, &sessions, id, Some(&session), &format!("-r {session}"))
 }
 
 /// Whether `name` can be passed to `claude -w`: a worktree name (letters, digits, `.`, `_`, `-`,
@@ -487,16 +496,21 @@ fn is_worktree_name(name: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-/// Types ` claude -w "<name>"` into the shell of session `id`, starting Claude Code in a new git worktree
-/// (or the worktree of pull request `#<n>`). The quotes keep a `#` from starting a bash comment.
-#[tauri::command]
-pub fn claude_worktree(app: AppHandle, id: u32, name: String, sessions: State<'_, Sessions>) -> Result<(), String> {
+/// Types `claude -w "<name>"` into the shell of session `id`, starting Claude Code in a new git worktree
+/// (or the worktree of pull request `#<n>`), with the profile of the Claude session `like`. The quotes keep a `#` from
+/// starting a bash comment.
+#[tauri::command(async)]
+pub fn claude_worktree(
+    app: AppHandle,
+    id: u32,
+    name: String,
+    like: Option<String>,
+    sessions: State<'_, Sessions>,
+) -> Result<(), String> {
     if !is_worktree_name(&name) {
         return Err("invalid worktree name".to_string());
     }
-    let command = format!(" claude -w \"{name}\"\r");
-    log_input(&app, id, command.as_bytes());
-    write_session(&sessions, id, command.as_bytes())
+    type_claude(&app, &sessions, id, like.as_deref(), &format!("-w \"{name}\""))
 }
 
 /// Whether `c` is a digit or a Latin letter, accented ones included. Other scripts are left out: Windows can turn some
@@ -514,15 +528,20 @@ pub(crate) fn is_session_name(name: &str) -> bool {
         && chars.all(|c| is_latin_alphanumeric(c) || matches!(c, ' ' | '.' | '_' | '-'))
 }
 
-/// Types ` claude -n "<name>"` into the shell of session `id`, starting a Claude Code session with that name.
-#[tauri::command]
-pub fn claude_named(app: AppHandle, id: u32, name: String, sessions: State<'_, Sessions>) -> Result<(), String> {
+/// Types `claude -n "<name>"` into the shell of session `id`, starting a Claude Code session with that name and the profile
+/// of the Claude session `like`.
+#[tauri::command(async)]
+pub fn claude_named(
+    app: AppHandle,
+    id: u32,
+    name: String,
+    like: Option<String>,
+    sessions: State<'_, Sessions>,
+) -> Result<(), String> {
     if !is_session_name(&name) {
         return Err("invalid Claude session name".to_string());
     }
-    let command = format!(" claude -n \"{name}\"\r");
-    log_input(&app, id, command.as_bytes());
-    write_session(&sessions, id, command.as_bytes())
+    type_claude(&app, &sessions, id, like.as_deref(), &format!("-n \"{name}\""))
 }
 
 /// Resizes the PTY of session `id` to `cols` x `rows`.

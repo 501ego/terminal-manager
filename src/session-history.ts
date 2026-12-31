@@ -12,6 +12,8 @@ export interface ClaudeSession {
   cwd: string | null;
   missing: boolean;
   modified: number;
+  /** Name of its Claude Code profile (a config folder); null for the one that `claude` alone uses. */
+  profile: string | null;
 }
 
 /** Session history filter: every session, those of the active tab's folder, or those of the last 7 days. */
@@ -43,10 +45,14 @@ export function canSwitchClaude(tab: Tab): boolean {
   return tab.claudeActive === true && tab.claudeWaiting !== true;
 }
 
-/** The question asked before resuming a session in `tab` while Claude or another command runs there. */
-export function switchMessage(tab: Tab): string {
+/**
+ * The question asked before resuming a session in `tab` while Claude or another command runs there; `sameProfile` tells
+ * whether the Claude running there can open it.
+ */
+export function switchMessage(tab: Tab, sameProfile: boolean): string {
   if (tab.claudeActive !== true) return "A command is running in this tab. Open the session in a new tab?";
   if (tab.claudeWaiting === true) return "Claude is waiting for an answer in this tab. Open the session in a new tab?";
+  if (!sameProfile) return "Claude is running in this tab with another profile. Open the session in a new tab?";
   return "Claude is running in this tab. Open the session in a new tab, or switch this Claude to it? Switch here types /resume into Claude; press Enter to run it.";
 }
 
@@ -73,7 +79,7 @@ export function sameFolder(a: string | null, b: string | null): boolean {
 
 /**
  * Sessions of `list` kept by `chip` (`folder` against `folder`, `week` against `now`) and, for a non-empty
- * `query`, matching it on title and cwd, ranked by `score`; an empty query keeps the order of `list`.
+ * `query`, matching it on title, profile and cwd, ranked by `score`; an empty query keeps the order of `list`.
  */
 export function filterSessions(
   list: ClaudeSession[],
@@ -90,7 +96,7 @@ export function filterSessions(
   if (query === "") return kept;
   return kept
     .flatMap((session) => {
-      const rank = score(`${session.title ?? ""} ${session.cwd ?? ""}`, query);
+      const rank = score(`${session.title ?? ""} ${session.profile ?? ""} ${session.cwd ?? ""}`, query);
       return rank === null ? [] : [{ session, rank }];
     })
     .sort((a, b) => a.rank - b.rank)

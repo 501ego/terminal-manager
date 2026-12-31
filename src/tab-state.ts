@@ -56,12 +56,13 @@ export interface ClaudeRecord {
 
 /**
  * A Claude command for a pane to type: resume a session, start one in a new git worktree, start one with a name, or
- * switch the running Claude to another session (`/resume <id>` typed into Claude, left for the user to send).
+ * switch the running Claude to another session (`/resume <id>` typed into Claude, left for the user to send). A new
+ * session gets the Claude Code profile of the session `like`.
  */
 export type StartCommand =
   | { kind: "resume"; session: string }
-  | { kind: "worktree"; name: string }
-  | { kind: "named"; name: string }
+  | { kind: "worktree"; name: string; like: string | null }
+  | { kind: "named"; name: string; like: string | null }
   | { kind: "switch"; session: string };
 
 /**
