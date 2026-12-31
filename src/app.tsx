@@ -6,6 +6,7 @@ import { quietFor, settledTabs } from "./output-clock";
 import { debugLog, setDebugLog } from "./debug-log";
 import { answerRequest, type AgentRequest } from "./agent-requests";
 import {
+  activeFolder,
   canSplit,
   claudeWorking,
   displayTitle,
@@ -507,7 +508,7 @@ export function App() {
       if (event.ctrlKey && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "t") {
         event.preventDefault();
         const profile = resolveProfile(profiles, settings.defaultProfile);
-        if (profile !== undefined) dispatch({ type: "add", profile: profile[0], title: profile[1] });
+        if (profile !== undefined) addTab(profile[0], profile[1]);
         return;
       }
       if (event.ctrlKey && event.key === ",") {
@@ -533,9 +534,15 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [state, profiles, settings.defaultProfile]);
+  }, [state, profiles, settings.defaultProfile, settings.newTabHere]);
 
+  const addTab = (profile: string, title: string): void =>
+    dispatch({ type: "add", profile, title, cwd: settings.newTabHere ? activeFolder(state, profile) : null });
   const guardedDispatch = (action: Action): void => {
+    if (action.type === "add") {
+      addTab(action.profile, action.title);
+      return;
+    }
     const closing = action.type === "close" ? state.tabs.find((tab) => tab.id === action.id) : undefined;
     if (closing?.dirty === true) {
       setPendingClose((ids) => (ids.includes(closing.id) ? ids : [...ids, closing.id]));
@@ -658,7 +665,7 @@ export function App() {
       ...profiles.map(([profile, label]) => ({
         label: `New tab: ${label}`,
         hint: "Profile",
-        run: () => dispatch({ type: "add", profile, title: label }),
+        run: () => addTab(profile, label),
       })),
       ...THEMES.map((theme) => ({
         label: `Theme: ${theme.label}`,

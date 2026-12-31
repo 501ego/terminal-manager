@@ -101,6 +101,7 @@ export function SettingsDialog({
               options={[["", "First available"], ...profiles]}
               onChange={(value) => update("defaultProfile", value === "" ? null : value)}
             />
+            <Toggle label="New tabs open in the current folder" checked={settings.newTabHere} onChange={(value) => update("newTabHere", value)} />
             <Choice label="Scrollback lines" value={settings.scrollback} options={same(SCROLLBACK_SIZES)} onChange={(value) => update("scrollback", value)} />
             <Toggle label="Copy on select" checked={settings.copyOnSelect} onChange={(value) => update("copyOnSelect", value)} />
             <Toggle label="Confirm multi-line paste" checked={settings.confirmMultilinePaste} onChange={(value) => update("confirmMultilinePaste", value)} />

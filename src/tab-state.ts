@@ -157,7 +157,7 @@ export const initialState: State = { tabs: [], sections: [], groups: [], activeI
 
 /** Every state transition the reducer accepts. */
 export type Action =
-  | { type: "add"; profile: string; title: string }
+  | { type: "add"; profile: string; title: string; cwd?: string | null }
   | { type: "close"; id: string }
   | { type: "activate"; id: string }
   | { type: "renameStart"; id: string }
@@ -646,6 +646,12 @@ function newShellTab(fields: Pick<Tab, "id" | "title" | "color" | "profile" | "s
   };
 }
 
+/** The folder a new tab of `profile` starts in when it follows the active one; null for a viewer or another shell. */
+export function activeFolder(state: State, profile: string): string | null {
+  const active = state.tabs.find((tab) => tab.id === state.activeId);
+  return active?.doc === undefined && active?.profile === profile ? active.cwd : null;
+}
+
 function addBackgroundTab(state: State, action: Extract<Action, { type: "addBackground" }>): State {
   const { profile, title, cwd, sectionId, command } = action;
   const tab = newShellTab({
@@ -661,14 +667,14 @@ function addBackgroundTab(state: State, action: Extract<Action, { type: "addBack
   return { ...state, tabs: [...state.tabs, tab], nextId: state.nextId + 1 };
 }
 
-function addTab(state: State, profile: string, title: string): State {
+function addTab(state: State, profile: string, title: string, cwd: string | null = null): State {
   const color = SWATCHES[state.nextId % SWATCHES.length].hex;
   const activeTab = state.tabs.find((tab) => tab.id === state.activeId);
   const existingId = activeTab?.sectionId ?? state.sections.find((section) => section.name === "Default")?.id;
   const base = existingId === undefined ? addSection(state, "Default") : state;
   const sectionId = existingId ?? base.sections.at(-1)?.id ?? null;
   const id = String(base.nextId);
-  const tab = newShellTab({ id, title, color, profile, sectionId });
+  const tab = newShellTab({ id, title, color, profile, sectionId, cwd });
   const sections = base.sections.map((section) => (section.id === sectionId ? { ...section, collapsed: false } : section));
   return { ...base, sections, tabs: [...base.tabs, tab], activeId: id, nextId: base.nextId + 1 };
 }
@@ -830,7 +836,7 @@ function deleteSection(state: State, id: string): State {
 export function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "add":
-      return addTab(state, action.profile, action.title);
+      return addTab(state, action.profile, action.title, action.cwd ?? null);
     case "close":
       return closeTab(undock(state, action.id), action.id);
     case "activate":

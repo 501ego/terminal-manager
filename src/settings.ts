@@ -24,6 +24,8 @@ export type Settings = {
   /** Where the short line colored by the exit code is drawn below each finished command (bash only), or off. */
   commandSeparator: SeparatorStyle;
   theme: ThemeId;
+  /** Opens a new tab in the folder of the active one instead of the home folder. */
+  newTabHere: boolean;
   /** What shows a desktop notification while the window is not in front. */
   notify: (typeof NOTIFY_LEVELS)[number];
   /** Writes a verbose trace (suggestions, shell markers, Claude events, paste) to `debug.log`; for diagnosing bugs. */
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmClose: true,
   commandSeparator: "left",
   theme: "one-half-dark",
+  newTabHere: true,
   notify: "all",
   debugLog: false,
 };
@@ -129,6 +132,7 @@ export function parseSettings(raw: string | null): Settings {
       THEMES.map((theme) => theme.id),
       DEFAULT_SETTINGS.theme,
     ),
+    newTabHere: booleanOr(doc.newTabHere, DEFAULT_SETTINGS.newTabHere),
     notify: oneOf(doc.notify, NOTIFY_LEVELS, DEFAULT_SETTINGS.notify),
     debugLog: booleanOr(doc.debugLog, DEFAULT_SETTINGS.debugLog),
   };
