@@ -1,10 +1,56 @@
-import { useState, type KeyboardEvent } from "react";
+import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { installedFonts } from "./installed-fonts";
 import type { Profile } from "./tab-state";
-import { FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, SEPARATOR_STYLES, type Settings } from "./settings";
+import { CURSOR_STYLES, FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, SEPARATOR_STYLES, type Settings } from "./settings";
 import { THEMES } from "./themes";
 
-const CURSOR_STYLES: readonly Settings["cursorStyle"][] = ["block", "bar", "underline"];
+function Group({ title, children }: Readonly<{ title: string; children: ReactNode }>) {
+  return (
+    <section>
+      <h2>{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Toggle({ label, title, checked, onChange }: Readonly<{ label: string; title?: string; checked: boolean; onChange: (checked: boolean) => void }>) {
+  return (
+    <label title={title}>
+      {label}
+      <input type="checkbox" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    </label>
+  );
+}
+
+/** A select over the fixed `options` (value and label); only one of them is ever reported. */
+function Choice<T extends string | number>({
+  label,
+  title,
+  value,
+  options,
+  onChange,
+}: Readonly<{ label: string; title?: string; value: T; options: readonly (readonly [T, string])[]; onChange: (value: T) => void }>) {
+  return (
+    <label title={title}>
+      {label}
+      <select
+        value={value}
+        onChange={(event) => {
+          const chosen = options.find(([option]) => String(option) === event.target.value);
+          if (chosen !== undefined) onChange(chosen[0]);
+        }}
+      >
+        {options.map(([option, text]) => (
+          <option key={option} value={option}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+const same = <T extends string | number>(values: readonly T[]): (readonly [T, string])[] => values.map((value) => [value, String(value)]);
 
 /**
  * Modal editing `settings` live: every select and checkbox reports the next settings through `onChange`;
@@ -34,129 +80,41 @@ export function SettingsDialog({
   return (
     <div className="close-dialog">
       <div className="settings-panel" role="dialog" aria-modal="true" aria-label="Settings" onKeyDown={onKeyDown}>
-        <label>
-          Default profile
-          <select
-            value={settings.defaultProfile ?? ""}
-            onChange={(event) => update("defaultProfile", event.target.value === "" ? null : event.target.value)}
-          >
-            <option value="">First available</option>
-            {profiles.map(([id, label]) => (
-              <option key={id} value={id}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Font family
-          <select
-            value={settings.fontFamily}
-            onChange={(event) =>
-              update("fontFamily", FONT_FAMILIES.find((family) => family === event.target.value) ?? settings.fontFamily)
-            }
-          >
-            {fonts.map((family) => (
-              <option key={family} value={family}>
-                {family}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Font size
-          <select value={settings.fontSize} onChange={(event) => update("fontSize", Number(event.target.value))}>
-            {FONT_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Cursor style
-          <select
-            value={settings.cursorStyle}
-            onChange={(event) =>
-              update(
-                "cursorStyle",
-                CURSOR_STYLES.find((style) => style === event.target.value) ?? settings.cursorStyle,
-              )
-            }
-          >
-            {CURSOR_STYLES.map((style) => (
-              <option key={style} value={style}>
-                {style}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Cursor blink
-          <input type="checkbox" checked={settings.cursorBlink} onChange={(event) => update("cursorBlink", event.target.checked)} />
-        </label>
-        <label>
-          Scrollback lines
-          <select value={settings.scrollback} onChange={(event) => update("scrollback", Number(event.target.value))}>
-            {SCROLLBACK_SIZES.map((size) => (
-              <option key={size} value={size}>
-                {size}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Copy on select
-          <input type="checkbox" checked={settings.copyOnSelect} onChange={(event) => update("copyOnSelect", event.target.checked)} />
-        </label>
-        <label>
-          Confirm multi-line paste
-          <input type="checkbox"
-            checked={settings.confirmMultilinePaste}
-            onChange={(event) => update("confirmMultilinePaste", event.target.checked)}
-          />
-        </label>
-        <label title="Writes debug.log in the app data folder (suggestions, shell markers, Claude events, paste); turn on while reproducing a bug">
-          Debug log
-          <input type="checkbox" checked={settings.debugLog} onChange={(event) => update("debugLog", event.target.checked)} />
-        </label>
-        <label>
-          Confirm before closing window
-          <input type="checkbox" checked={settings.confirmClose} onChange={(event) => update("confirmClose", event.target.checked)} />
-        </label>
-        <label>
-          Command separators
-          <select
-            value={settings.commandSeparator}
-            onChange={(event) =>
-              update(
-                "commandSeparator",
-                SEPARATOR_STYLES.find((style) => style === event.target.value) ?? settings.commandSeparator,
-              )
-            }
-          >
-            {SEPARATOR_STYLES.map((style) => (
-              <option key={style} value={style}>
-                {style}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Theme
-          <select
-            value={settings.theme}
-            onChange={(event) =>
-              update("theme", THEMES.find((theme) => theme.id === event.target.value)?.id ?? settings.theme)
-            }
-          >
-            {THEMES.map((theme) => (
-              <option key={theme.id} value={theme.id}>
-                {theme.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="settings-groups">
+          <Group title="Appearance">
+            <Choice label="Theme" value={settings.theme} options={THEMES.map(({ id, label }) => [id, label] as const)} onChange={(value) => update("theme", value)} />
+            <Choice label="Font" value={settings.fontFamily} options={same(fonts)} onChange={(value) => update("fontFamily", value)} />
+            <Choice label="Font size" value={settings.fontSize} options={same(FONT_SIZES)} onChange={(value) => update("fontSize", value)} />
+            <Choice label="Cursor" value={settings.cursorStyle} options={same(CURSOR_STYLES)} onChange={(value) => update("cursorStyle", value)} />
+            <Toggle label="Cursor blink" checked={settings.cursorBlink} onChange={(value) => update("cursorBlink", value)} />
+            <Choice
+              label="Command separators"
+              value={settings.commandSeparator}
+              options={same(SEPARATOR_STYLES)}
+              onChange={(value) => update("commandSeparator", value)}
+            />
+          </Group>
+          <Group title="Terminal">
+            <Choice
+              label="Default profile"
+              value={settings.defaultProfile ?? ""}
+              options={[["", "First available"], ...profiles]}
+              onChange={(value) => update("defaultProfile", value === "" ? null : value)}
+            />
+            <Choice label="Scrollback lines" value={settings.scrollback} options={same(SCROLLBACK_SIZES)} onChange={(value) => update("scrollback", value)} />
+            <Toggle label="Copy on select" checked={settings.copyOnSelect} onChange={(value) => update("copyOnSelect", value)} />
+            <Toggle label="Confirm multi-line paste" checked={settings.confirmMultilinePaste} onChange={(value) => update("confirmMultilinePaste", value)} />
+            <Toggle label="Confirm before closing window" checked={settings.confirmClose} onChange={(value) => update("confirmClose", value)} />
+          </Group>
+          <Group title="Diagnostics">
+            <Toggle
+              label="Debug log"
+              title="Writes debug.log in the app data folder (suggestions, shell markers, Claude events, paste); turn on while reproducing a bug"
+              checked={settings.debugLog}
+              onChange={(value) => update("debugLog", value)}
+            />
+          </Group>
+        </div>
         <button type="button" autoFocus onClick={onClose}>
           Close
         </button>

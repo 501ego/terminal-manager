@@ -72,7 +72,8 @@ export const FONT_SIZES: readonly number[] = Array.from({ length: 15 }, (_, inde
 /** Scrollback line counts offered in the settings dialog, ascending. */
 export const SCROLLBACK_SIZES: readonly number[] = [500, 1000, 2000, 5000, 10000];
 
-const CURSOR_STYLES: readonly Settings["cursorStyle"][] = ["block", "bar", "underline"];
+/** Cursor shapes offered in the settings dialog. */
+export const CURSOR_STYLES: readonly Settings["cursorStyle"][] = ["block", "bar", "underline"];
 
 /** Rounds `n` and clamps it to the first and last entry of the option list of `field`. */
 export function clampSetting(field: "fontSize" | "scrollback", n: number): number {
