@@ -202,8 +202,19 @@ function writeInput(id: number, data: string): void {
   writeOrdered(id, data.replace(FOCUS_REPORT, ""));
 }
 
+/** The PNG image on the clipboard, or null; for WebKitGTK, whose paste event comes empty for an image. */
+async function clipboardImage(): Promise<Blob | null> {
+  try {
+    const item = (await navigator.clipboard.read()).find(({ types }) => types.includes("image/png"));
+    return item === undefined ? null : await item.getType("image/png");
+  } catch (error) {
+    logFailure("clipboard_read")(error);
+    return null;
+  }
+}
+
 /** Saves a pasted image through the backend and pastes its path into session `id`. */
-async function pasteImagePath(id: number, image: File, bracketed: boolean): Promise<void> {
+async function pasteImagePath(id: number, image: Blob, bracketed: boolean): Promise<void> {
   try {
     const bytes = new Uint8Array(await image.arrayBuffer());
     const path = await invoke<string>("save_paste_image", bytes);
@@ -1106,9 +1117,16 @@ export function TerminalPane({
         // image. Its own clipboard read needs PowerShell, which this app never relies on.
         const image = items.find((item) => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile();
         const id = sessionRef.current;
-        if (image && id !== null) {
+        if (id === null) return;
+        const pasteImage = (found: Blob): void => {
           lineCountable = false;
-          void pasteImagePath(id, image, term.modes.bracketedPasteMode);
+          void pasteImagePath(id, found, term.modes.bracketedPasteMode);
+        };
+        if (image) pasteImage(image);
+        else if (!IS_WINDOWS) {
+          void clipboardImage().then((found) => {
+            if (found !== null && !disposed) pasteImage(found);
+          });
         }
         return;
       }
