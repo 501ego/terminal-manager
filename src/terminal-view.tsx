@@ -17,7 +17,7 @@ import { hostPath, registerPathLinks } from "./path-links";
 import { isTextPath } from "./text-doc";
 import { osc52Text } from "./osc52";
 import { pasteText } from "./paste-text";
-import { clipboardImage, copyText } from "./clipboard";
+import { copyText, saveClipboardImage } from "./clipboard";
 import { sendCommittedText } from "./ime-input";
 import { IS_WINDOWS } from "./platform";
 import { createWriteQueue } from "./write-queue";
@@ -202,12 +202,15 @@ function writeInput(id: number, data: string): void {
   writeOrdered(id, data.replace(FOCUS_REPORT, ""));
 }
 
+function pastePath(id: number, path: string, bracketed: boolean): void {
+  writeInput(id, bracketed ? `${PASTE_START}${path}${PASTE_END}` : path);
+}
+
 /** Saves a pasted image through the backend and pastes its path into session `id`. */
-async function pasteImagePath(id: number, image: Blob, bracketed: boolean): Promise<void> {
+async function pasteImage(id: number, image: Blob, bracketed: boolean): Promise<void> {
   try {
     const bytes = new Uint8Array(await image.arrayBuffer());
-    const path = await invoke<string>("save_paste_image", bytes);
-    writeInput(id, bracketed ? `${PASTE_START}${path}${PASTE_END}` : path);
+    pastePath(id, await invoke<string>("save_paste_image", bytes), bracketed);
   } catch (error) {
     logFailure("save_paste_image")(error);
   }
@@ -1114,17 +1117,16 @@ export function TerminalPane({
         const image = items.find((item) => item.kind === "file" && item.type.startsWith("image/"))?.getAsFile();
         const id = sessionRef.current;
         if (id === null) return;
-        const pasteImage = (found: Blob): void => {
-          lineCountable = false;
-          void pasteImagePath(id, found, term.modes.bracketedPasteMode);
-        };
-        if (image) pasteImage(image);
-        else if (!IS_WINDOWS) {
-          clipboardImage()
-            .then((found) => {
-              if (found !== null && !disposed) pasteImage(found);
+        lineCountable = false;
+        if (image) {
+          void pasteImage(id, image, term.modes.bracketedPasteMode);
+        } else if (!IS_WINDOWS) {
+          saveClipboardImage()
+            .then((path) => {
+              debugLog("paste", `tab=${tab} clipboard image=${path !== null}`);
+              if (path !== null && !disposed) pastePath(id, path, term.modes.bracketedPasteMode);
             })
-            .catch(logFailure("clipboard_read"));
+            .catch(logFailure("save_clipboard_image"));
         }
         return;
       }

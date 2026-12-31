@@ -21,6 +21,8 @@ const HISTORY_FILE: &str = "command-history.jsonl";
 const PASTE_DIR: &str = "paste-images";
 /// Age after which a saved paste image is deleted.
 const PASTE_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+/// Longest wait for the program that holds the clipboard to hand over its image.
+const CLIPBOARD_WAIT: Duration = Duration::from_secs(10);
 /// Most recorded commands `load_history` returns and compaction keeps.
 const MAX_HISTORY_RECORDS: usize = 5000;
 /// History file size, in bytes, above which `record_command` compacts it.
@@ -364,8 +366,25 @@ pub fn scrollback_save(tab: String, text: String, app: AppHandle) -> Result<(), 
 /// removed on each save and at startup (see `prune_pastes_in_background`).
 #[tauri::command(async)]
 pub fn save_paste_image(request: tauri::ipc::Request<'_>, app: AppHandle) -> Result<String, String> {
-    let bytes = image_bytes(request.body())?;
-    let dir = root(&app)?.join(PASTE_DIR);
+    store_paste(&app, &image_bytes(request.body())?)
+}
+
+/// Saves the image on the clipboard as `save_paste_image` does; `None` when it holds none. Only for Linux.
+#[tauri::command(async)]
+pub fn save_clipboard_image(app: AppHandle) -> Result<Option<String>, String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        platform::clipboard_image(move |image| {
+            let _ = tx.send(image);
+        });
+    })
+    .map_err(|e| e.to_string())?;
+    let image = rx.recv_timeout(CLIPBOARD_WAIT).map_err(|e| format!("reading the clipboard failed: {e}"))??;
+    image.map(|png| store_paste(&app, &png)).transpose()
+}
+
+fn store_paste(app: &AppHandle, bytes: &[u8]) -> Result<String, String> {
+    let dir = root(app)?.join(PASTE_DIR);
     fs::create_dir_all(&dir).map_err(|e| logged(failed("creating", &dir, &e)))?;
     remove_stale_pastes(&dir);
     let millis = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());

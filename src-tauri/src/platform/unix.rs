@@ -116,6 +116,18 @@ pub(crate) fn copy_text(text: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Hands the image on the clipboard to `done` as PNG, whatever its format, or `None` when there is none. Must run on the
+/// UI thread; it does not wait for the program that holds the clipboard, so `done` may be called later, or never.
+pub(crate) fn clipboard_image(done: impl FnOnce(Result<Option<Vec<u8>>, String>) + 'static) {
+    let clipboard = gtk::gdk::Display::default().and_then(|display| gtk::Clipboard::default(&display));
+    let Some(clipboard) = clipboard else {
+        return done(Err("no clipboard".to_string()));
+    };
+    clipboard.request_image(|_, image| {
+        done(image.map(|image| image.save_to_bufferv("png", &[])).transpose().map_err(|e| e.to_string()));
+    });
+}
+
 /// The command that opens `folder` in the file manager.
 pub(crate) fn folder_opener(folder: &Path) -> Command {
     let mut command = Command::new("xdg-open");

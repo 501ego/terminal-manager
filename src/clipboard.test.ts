@@ -25,10 +25,3 @@ test("copies through the backend on Linux and through the webview on Windows", a
   expect(writeText).toHaveBeenCalledWith("hola");
   expect(invoke).not.toHaveBeenCalled();
 });
-
-test("finds the PNG image on the clipboard, or null", async () => {
-  const image = new Blob(["png"]);
-  const items = [{ types: ["text/html"] }, { types: ["image/png"], getType: () => Promise.resolve(image) }];
-  expect(await (await load("Linux", { read: () => Promise.resolve(items) })).clipboardImage()).toBe(image);
-  expect(await (await load("Linux", { read: () => Promise.resolve([]) })).clipboardImage()).toBeNull();
-});

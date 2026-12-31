@@ -158,6 +158,7 @@ pub fn run() {
             persist::scrollback_load,
             persist::scrollback_save,
             persist::save_paste_image,
+            persist::save_clipboard_image,
             persist::record_command,
             persist::load_history,
             paths::resolve_path,

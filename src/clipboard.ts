@@ -9,8 +9,10 @@ export function copyText(text: string): Promise<void> {
   return IS_WINDOWS ? navigator.clipboard.writeText(text) : invoke("copy_text", { text });
 }
 
-/** The PNG image on the clipboard, or null; for WebKitGTK, whose paste event comes empty for an image. */
-export async function clipboardImage(): Promise<Blob | null> {
-  const item = (await navigator.clipboard.read()).find(({ types }) => types.includes("image/png"));
-  return item === undefined ? null : item.getType("image/png");
+/**
+ * Saves the image on the clipboard to disk and returns its path, or null when there is none; for WebKitGTK, whose paste
+ * event comes empty for an image, and which reads only PNG, while a remote desktop (xrdp) offers only BMP.
+ */
+export function saveClipboardImage(): Promise<string | null> {
+  return invoke("save_clipboard_image");
 }

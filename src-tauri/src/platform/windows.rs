@@ -311,6 +311,11 @@ pub(crate) fn url_opener(url: &str) -> Command {
     command
 }
 
+/// Not used: the paste event of the webview has the image on Windows.
+pub(crate) fn clipboard_image(done: impl FnOnce(Result<Option<Vec<u8>>, String>) + 'static) {
+    done(Ok(None));
+}
+
 /// Not used: the webview copies by itself on Windows.
 pub(crate) fn copy_text(_text: &str) -> Result<(), String> {
     Err("copying from the backend is only for Linux".to_string())
