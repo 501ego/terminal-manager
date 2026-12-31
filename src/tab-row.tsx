@@ -30,6 +30,8 @@ export function TabRow({
   grouped,
   renaming,
   held,
+  detail,
+  number,
   dispatch,
   onSelect,
   onOpenMenu,
@@ -40,6 +42,10 @@ export function TabRow({
   grouped: boolean;
   renaming: boolean;
   held: boolean;
+  /** The second line of the row; null for none. */
+  detail: string | null;
+  /** The digit that goes to this tab with Ctrl, shown while Ctrl is held; null for none. */
+  number: number | null;
   dispatch: Dispatch<Action>;
   onSelect: (event: MouseEvent) => void;
   onOpenMenu: (top: number) => void;
@@ -62,7 +68,9 @@ export function TabRow({
     }
   };
 
-  const icon = (
+  const icon = number !== null ? (
+    <span className="tab-icon number">{number}</span>
+  ) : (
     <span className="tab-icon">
       <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
         <path d={tab.doc === undefined ? "M2 3 4.5 5.5 2 8M6 8.5h3" : "M2.5 1h4L9 3.5V10h-6.5zM6.5 1v2.5H9"} />
@@ -128,8 +136,9 @@ export function TabRow({
           }}
         >
           {icon}
-          <span className="tab-title" onDoubleClick={() => dispatch({ type: "renameStart", id: tab.id })}>
-            {displayTitle(tab)}
+          <span className="tab-text" onDoubleClick={() => dispatch({ type: "renameStart", id: tab.id })}>
+            <span className="tab-title">{displayTitle(tab)}</span>
+            {detail !== null && <span className="tab-detail">{detail}</span>}
           </span>
           {splitMark}
           {status}

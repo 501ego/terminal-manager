@@ -18,6 +18,7 @@ import { hostPath, registerPathLinks } from "./path-links";
 import { isTextPath } from "./text-doc";
 import { osc52Text } from "./osc52";
 import { shellPath } from "./shell-path";
+import { resizing } from "./resize-hint";
 import { pasteText } from "./paste-text";
 import { copyText, saveClipboardImage } from "./clipboard";
 import { sendCommittedText } from "./ime-input";
@@ -68,6 +69,8 @@ const AUTO_POPUP_CONTEXTS = new Set<Context["kind"]>(["npm-script", "npm-arg", "
 const AUTO_POPUP_MIN_ITEMS = 2;
 /** How long a short notice stays on screen. */
 export const NOTICE_MS = 3000;
+/** How long the size of a pane stays shown after its last change. */
+const SIZE_MS = 700;
 const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker, .close-dialog";
 /** What the window can ask of the terminal of a tab. */
 export interface PaneActions {
@@ -540,6 +543,12 @@ export function TerminalPane({
   const [pendingPaste, setPendingPaste] = useState<string | null>(null);
   const [suggestView, setSuggestView] = useState<SuggestView | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [size, setSize] = useState<string | null>(null);
+  useEffect(() => {
+    if (size === null) return undefined;
+    const timer = window.setTimeout(() => setSize(null), SIZE_MS);
+    return () => window.clearTimeout(timer);
+  }, [size]);
   const noticeTimer = useRef<number | null>(null);
   // Uses only the stable setter and ref, so the copy captured by the mount effect stays valid.
   const showNotice = (text: string): void => {
@@ -1372,6 +1381,7 @@ export function TerminalPane({
         });
         listeners.push(
           term.onResize(({ cols, rows }) => {
+            if (resizing()) setSize(`${cols} × ${rows}`);
             invoke("pty_resize", { id, cols, rows }).catch(logFailure("pty_resize"));
           }),
         );
@@ -1592,6 +1602,7 @@ export function TerminalPane({
           }}
         />
       )}
+      {size !== null && <div className="pane-size">{size}</div>}
       {notice !== null && (
         <div className="pane-notice" role="status">
           {notice}

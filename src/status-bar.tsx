@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { getIdentifier, getVersion } from "@tauri-apps/api/app";
-import { homeDir } from "@tauri-apps/api/path";
 import { invoke } from "@tauri-apps/api/core";
 import { formatDuration, type Profile } from "./tab-state";
 import { logFailure } from "./terminal-view";
 import { hostPath } from "./path-links";
+import { abbreviateHome, useHome } from "./home-path";
 
 /** Repeated Ctrl+clicks within this window open the folder once. */
 const OPEN_FOLDER_COOLDOWN_MS = 1500;
@@ -40,36 +40,6 @@ function useCtrlHeld(): [boolean, (held: boolean) => void] {
   return [held, setHeld];
 }
 
-const SEPARATORS = new Set(["\\", "/"]);
-const DRIVE_PATTERN = /^([A-Za-z]):(.*)$/;
-
-function homeForms(home: string): string[] {
-  const windows = home.replaceAll("/", "\\").replace(/\\+$/, "");
-  const drive = DRIVE_PATTERN.exec(windows);
-  if (drive === null) {
-    return [home.replace(/[\\/]+$/, "")];
-  }
-  const [, letter, rest] = drive;
-  return [windows, `/${letter}${rest.replaceAll("\\", "/")}`];
-}
-
-/**
- * Replaces a leading `home` in `cwd` with `~`, matching `home` case-insensitively in its Windows form
- * (`C:\Users\me`) and its Git Bash form (`/c/Users/me`), or as it is on Linux (`/home/me`). The match must end at a path separator or at
- * the end of `cwd`; the rest of `cwd` is kept as-is. Returns `cwd` unchanged when `home` is null.
- */
-export function abbreviateHome(cwd: string, home: string | null): string {
-  if (home === null) {
-    return cwd;
-  }
-  const lower = cwd.toLowerCase();
-  const match = homeForms(home).find((form) => {
-    const next = cwd.charAt(form.length);
-    return form !== "" && lower.startsWith(form.toLowerCase()) && (next === "" || SEPARATORS.has(next));
-  });
-  return match === undefined ? cwd : `~${cwd.slice(match.length)}`;
-}
-
 /**
  * Bottom bar of the window: the cwd of `tab` (home shown as `~`, full path on hover, Ctrl+click opens it in File
  * Explorer), its git branch when known, its profile label, the exit code and duration of its last command when known, a button that opens the cwd in
@@ -95,7 +65,7 @@ export function StatusBar({
 }>) {
   const [version, setVersion] = useState<string | null>(null);
   const [devBuild, setDevBuild] = useState(false);
-  const [home, setHome] = useState<string | null>(null);
+  const home = useHome();
   const [ctrlHeld, setCtrlHeld] = useCtrlHeld();
 
   useEffect(() => {
@@ -103,7 +73,6 @@ export function StatusBar({
     getIdentifier()
       .then((identifier) => setDevBuild(identifier.endsWith(".dev")))
       .catch(logFailure("app_identifier"));
-    homeDir().then(setHome).catch(logFailure("home_dir"));
   }, []);
 
   return (
@@ -122,9 +91,21 @@ export function StatusBar({
               {abbreviateHome(tab.cwd, home)}
             </span>
           )}
-          {tab.branch !== null && <span className="status-bar-branch">{tab.branch}</span>}
+          {tab.branch !== null && <span className="status-bar-branch" title="Git branch">
+              <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
+                <circle cx="3" cy="2.2" r="1.2" />
+                <circle cx="3" cy="8.8" r="1.2" />
+                <circle cx="8" cy="3.6" r="1.2" />
+                <path d="M3 3.4v4.2M8 4.8c0 1.8-5 1-5 2.8" />
+              </svg>
+              {tab.branch}
+            </span>}
           <span className="status-bar-profile">{profiles.find(([id]) => id === tab.profile)?.[1] ?? tab.profile}</span>
-          {tab.lastExit !== undefined && <span>{`exit ${tab.lastExit} · ${formatDuration(tab.lastDurationMs ?? 0)}`}</span>}
+          {tab.lastExit !== undefined && (
+            <span className={tab.lastExit === 0 ? "status-bar-exit ok" : "status-bar-exit"} title={`Last command: exit code ${tab.lastExit}`}>
+              <b>{tab.lastExit === 0 ? "✓" : `✗ ${tab.lastExit}`}</b> · {formatDuration(tab.lastDurationMs ?? 0)}
+            </span>
+          )}
         </>
       )}
       {waiting.length > 0 && (

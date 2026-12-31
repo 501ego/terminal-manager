@@ -1,13 +1,14 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { logFailure } from "./terminal-view";
+import type { ThemeId } from "./themes";
 
 const MAX_ROWS = 50;
 
 /** One palette command: `label` is shown and matched, `hint` is shown beside it, `run` is called on activation. */
-export type PaletteItem = { label: string; hint: string; run: () => void };
+export type PaletteItem = { label: string; hint: string; run: () => void; /** Theme to try while the row is selected. */ theme?: ThemeId };
 
-type Row = { key: string; label: string; hint: string; activate: () => void; score: number };
+type Row = { key: string; label: string; hint: string; activate: () => void; score: number; theme?: ThemeId };
 
 /** Characters after which a substring match counts as a word start. */
 const WORD_SEPARATORS = "/\\ -_.";
@@ -60,11 +61,14 @@ export function CommandPalette({
   items,
   cwd,
   onOpenFile,
+  onPreview,
   onClose,
 }: Readonly<{
   items: PaletteItem[];
   cwd: string | null;
   onOpenFile: (rel: string, listedCwd: string) => void;
+  /** Shows the window with theme `id`, or with its own for null. */
+  onPreview: (id: ThemeId | null) => void;
   onClose: () => void;
 }>) {
   const savedFocus = useRef(document.activeElement);
@@ -86,7 +90,7 @@ export function CommandPalette({
   }, [cwd]);
 
   const commandRows = scored(
-    items.map((item, position) => ({ key: `item-${position}`, label: item.label, hint: item.hint, activate: item.run })),
+    items.map((item, position) => ({ key: `item-${position}`, label: item.label, hint: item.hint, activate: item.run, theme: item.theme })),
     query,
   );
   const fileRows =
@@ -109,6 +113,16 @@ export function CommandPalette({
   useEffect(() => {
     selectedRef.current?.scrollIntoView({ block: "nearest" });
   }, [current, query]);
+
+  const theme = rows.at(current)?.theme ?? null;
+  const onPreviewRef = useRef(onPreview);
+  onPreviewRef.current = onPreview;
+  // After a moment, so holding an arrow key does not repaint every terminal for each row.
+  useEffect(() => {
+    const timer = window.setTimeout(() => onPreviewRef.current(theme), 80);
+    return () => window.clearTimeout(timer);
+  }, [theme]);
+  useEffect(() => () => onPreviewRef.current(null), []);
 
   const close = () => {
     if (savedFocus.current instanceof HTMLElement) savedFocus.current.focus();
@@ -152,7 +166,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="close-dialog"
+      className={theme === null ? "close-dialog" : "close-dialog clear"}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close();
       }}

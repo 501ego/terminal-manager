@@ -8,6 +8,8 @@ import { TabMenu } from "./tab-menu";
 import { resolveProfile } from "./settings";
 import { leaves } from "./pane-layout";
 import { CloseDialog } from "./close-dialog";
+import { useCtrlHint } from "./ctrl-hint";
+import { folderName, useHome } from "./home-path";
 
 const PLUS_ICON = (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -210,6 +212,8 @@ export function Sidebar({
   dispatch,
   collapsed,
   defaultProfile,
+  details,
+  order,
   panes,
   onToggleCollapse,
   onOpenSettings,
@@ -220,12 +224,28 @@ export function Sidebar({
   dispatch: Dispatch<Action>;
   collapsed: boolean;
   defaultProfile: string | null;
+  /** Whether each tab shows its folder and git branch under its title. */
+  details: boolean;
+  /** The tabs in the order Ctrl+1 to Ctrl+9 count them. */
+  order: readonly string[];
   panes: PaneDrop;
   onToggleCollapse: () => void;
   onOpenSettings: () => void;
   onOpenHistory: () => void;
 }>) {
   const rootRef = useRef<HTMLElement>(null);
+  const home = useHome();
+  const numbered = useCtrlHint();
+  const detailOf = (tab: Tab): string => {
+    if (tab.doc !== undefined) return "File";
+    const folder = tab.cwd === null ? null : folderName(tab.cwd, home);
+    const parts = [folder ?? profiles.find(([id]) => id === tab.profile)?.[1] ?? tab.profile, tab.branch];
+    return parts.filter(Boolean).join(" · ");
+  };
+  const numberOf = (id: string): number | null => {
+    const at = order.indexOf(id);
+    return numbered && at >= 0 && at < 9 ? at + 1 : null;
+  };
   // While something is dragged, `state` is the workspace as the drop would leave it.
   const { drag, shown: state, ghost, onPointerDown } = useSidebarDrag(rootRef, saved, dispatch, panes);
   const [menu, setMenu] = useState<{ id: string; top: number } | null>(null);
@@ -303,6 +323,8 @@ export function Sidebar({
         grouped={groupOf(state, tab.id) !== undefined}
         renaming={tab.id === state.renamingId}
         held={drag?.kind === "tab" && drag.id === tab.id}
+        detail={details ? detailOf(tab) : null}
+        number={numberOf(tab.id)}
         dispatch={dispatch}
         onSelect={(event) => selectTab(event, tab.id)}
         onOpenMenu={(top) => setMenu({ id: tab.id, top })}
@@ -357,7 +379,7 @@ export function Sidebar({
   }
 
   return (
-    <aside ref={rootRef} className={classes("sidebar", drag !== null && "dragging")} onKeyDown={onSidebarKey} onPointerDown={onPointerDown}>
+    <aside ref={rootRef} className={classes("sidebar", details && "detailed", drag !== null && "dragging")} onKeyDown={onSidebarKey} onPointerDown={onPointerDown}>
       <div className="sidebar-header">
         <button
           type="button"

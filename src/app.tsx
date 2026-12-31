@@ -43,7 +43,7 @@ import { trapTab } from "./focus-trap";
 import { SettingsDialog } from "./settings-dialog";
 import { DEFAULT_SETTINGS, parseSettings, resolveProfile, zoomed, type Settings } from "./settings";
 import { windowShortcut, type WindowShortcut } from "./shortcuts";
-import { applyUiTheme, themeById, THEMES } from "./themes";
+import { applyUiTheme, themeById, THEMES, type ThemeId } from "./themes";
 import { CommandPalette, type PaletteItem } from "./command-palette";
 import { HistoryDialog } from "./history-dialog";
 import { StatusBar } from "./status-bar";
@@ -196,7 +196,9 @@ export function App() {
     return () => query.removeEventListener("change", onChange);
   }, []);
   /** The settings as they apply now, with the theme of the system's mode. */
-  const shownSettings = settings.followSystem && !systemDark ? { ...settings, theme: settings.lightTheme } : settings;
+  const ownSettings = settings.followSystem && !systemDark ? { ...settings, theme: settings.lightTheme } : settings;
+  const [triedTheme, setTriedTheme] = useState<ThemeId | null>(null);
+  const shownSettings = triedTheme === null ? ownSettings : { ...ownSettings, theme: triedTheme };
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -763,7 +765,8 @@ export function App() {
       ...THEMES.map((theme) => ({
         label: `Theme: ${theme.label}`,
         hint: "Theme",
-        run: () => changeSettings({ ...settings, [shownSettings === settings ? "theme" : "lightTheme"]: theme.id }),
+        theme: theme.id,
+        run: () => changeSettings({ ...settings, [ownSettings === settings ? "theme" : "lightTheme"]: theme.id }),
       })),
     ];
   };
@@ -835,6 +838,8 @@ export function App() {
         dispatch={guardedDispatch}
         collapsed={sidebarCollapsed}
         defaultProfile={settings.defaultProfile}
+        details={settings.tabDetails}
+        order={sidebarOrder(state)}
         panes={paneDrop}
         onToggleCollapse={() => setSidebarCollapsed((collapsed) => !collapsed)}
         onOpenSettings={() => setSettingsOpen(true)}
@@ -843,6 +848,7 @@ export function App() {
       {!sidebarCollapsed && (
         <div
           className="sidebar-resizer"
+          onMouseDown={(event) => event.preventDefault()}
           onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
           onPointerMove={(event) => {
             if (event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -855,7 +861,7 @@ export function App() {
       <div className="main">
         <div
           ref={panesRef}
-          className="panes"
+          className={shownRects.size > 1 ? "panes split" : "panes"}
         >
           {profilesError === null ? (
             sortedTabs.map((tab) => {
@@ -870,7 +876,7 @@ export function App() {
                 <div
                   key={tab.id}
                   data-pane={tab.id}
-                  className={settings.dimPanes && shownRects.size > 1 && tab.id !== activeId ? "pane-slot dimmed" : "pane-slot"}
+                  className={["pane-slot", tab.id === activeId && "active", settings.dimPanes && shownRects.size > 1 && tab.id !== activeId && "dimmed"].filter(Boolean).join(" ")}
                   style={{
                     left: `${box.left}%`,
                     top: `${box.top}%`,
@@ -1030,6 +1036,8 @@ export function App() {
                         width: `${divider.rect.width}%`,
                       }
                 }
+                // Keeps the focus in the terminal and the text of the panes unselected.
+                onMouseDown={(event) => event.preventDefault()}
                 onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
                 onPointerMove={(event) => {
                   const container = panesRef.current;
@@ -1112,6 +1120,7 @@ export function App() {
           items={paletteItems()}
           cwd={paletteCwd}
           onOpenFile={openPaletteFile}
+          onPreview={setTriedTheme}
           onClose={() => setPaletteOpen(false)}
         />
       )}

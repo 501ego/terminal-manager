@@ -3,7 +3,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { debugLog } from "./debug-log";
 import { ago, filterSessions, type ClaudeSession, type HistoryChip, type HistoryScope } from "./session-history";
-import { abbreviateHome } from "./status-bar";
+import { abbreviateHome } from "./home-path";
 import { logFailure } from "./terminal-view";
 
 const MAX_ROWS = 50;

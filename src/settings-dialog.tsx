@@ -104,6 +104,7 @@ export function SettingsDialog({
               options={[[1, "off"], [3, "medium"], [4.5, "high"]]}
               onChange={(value) => update("minContrast", value)}
             />
+            <Toggle label="Folder and git branch under each tab" checked={settings.tabDetails} onChange={(value) => update("tabDetails", value)} />
             <Toggle label="Dim panes without focus" checked={settings.dimPanes} onChange={(value) => update("dimPanes", value)} />
           </Group>
           <Group title="Terminal">
