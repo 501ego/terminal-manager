@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { isBranchName, promptInfo, shellWord } from "./prompt-info";
+import { isBranchName, promptInfo } from "./prompt-info";
 
 test("the report of the prompt is read field by field, and another text is refused", () => {
   expect(promptInfo("E|/w/app/.venv||3.10.12|v20.11.1|me@pc")).toEqual({
@@ -12,15 +12,6 @@ test("the report of the prompt is read field by field, and another text is refus
   expect(promptInfo("P")).toBeNull();
   expect(promptInfo("E|a|b")).toBeNull();
   expect(promptInfo(`E|${"x".repeat(300)}||||`)).toBeNull();
-});
-
-test("a name reaches the shell as one word that runs nothing", () => {
-  expect(shellWord("src/app")).toBe("src/app");
-  expect(shellWord("it's $(rm x)")).toBe(String.raw`'it'\''s $(rm x)'`);
-  expect(shellWord("~x")).toBe("'~x'");
-  expect(shellWord("-rf")).toBe("./-rf");
-  expect(shellWord("a\rb")).toBeNull();
-  expect(shellWord("")).toBeNull();
 });
 
 test("only names git takes are offered as a new branch", () => {

@@ -18,14 +18,6 @@ export function promptInfo(data: string): PromptInfo | null {
   return { venv, conda, python, node: node.replace(/^v/, ""), user };
 }
 
-/** `text` as one word of bash; null when it has control characters, which would act as keys. */
-export function shellWord(text: string): string | null {
-  if (text === "" || /[\x00-\x1f\x7f-\x9f]/.test(text)) return null;
-  // A name such as `-x` would be an option.
-  const safe = text.startsWith("-") ? `./${text}` : text;
-  return /^[\w@%+=:,./-]+$/.test(safe) ? safe : `'${safe.replaceAll("'", String.raw`'\''`)}'`;
-}
-
 /** Whether git takes `name` for a new branch, among the names that need no quotes. */
 export function isBranchName(name: string): boolean {
   return /^[\w][\w./-]*$/.test(name) && !/\.\.|\/\/|\/\.|[./]$|\.lock(\/|$)/.test(name);

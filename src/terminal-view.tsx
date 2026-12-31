@@ -17,7 +17,7 @@ import { windowShortcut } from "./shortcuts";
 import { hostPath, registerPathLinks } from "./path-links";
 import { isTextPath } from "./text-doc";
 import { osc52Text } from "./osc52";
-import { shellPath } from "./shell-path";
+import { shellPath } from "./shell-word";
 import { resizing } from "./resize-hint";
 import { pasteText } from "./paste-text";
 import { copyText, saveClipboardImage } from "./clipboard";
@@ -77,6 +77,7 @@ export const NOTICE_MS = 3000;
 /** How long the size of a pane stays shown after its last change. */
 const SIZE_MS = 700;
 const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker, .close-dialog, .chip-menu";
+const REFUSED = "That name has characters a command cannot carry";
 /** Goes to the end of the line and deletes it, whatever was typed. */
 const CLEAR_LINE = "\x05\x15";
 /** Ctrl+_, the undo of Claude Code. Its Ctrl+Z leaves it stopped behind the shell, which looks like a crash. */
@@ -89,8 +90,8 @@ export interface PaneActions {
   copyOutput: () => void;
   /** Types the paths of files dropped on the pane. */
   pasteFiles: (paths: readonly string[]) => void;
-  /** Types `text` as it is. */
-  type: (text: string) => void;
+  /** Types `words` as they are; a null among them, a name with no safe form (see `shellWord`), refuses them all. */
+  type: (words: readonly (string | null)[]) => void;
   /** Runs `command` in the shell, in place of the line being typed. */
   run: (command: string) => void;
 }
@@ -1342,23 +1343,22 @@ export function TerminalPane({
     };
     container.addEventListener("mousedown", onPress, { capture: true });
     container.addEventListener("mouseup", onRelease);
+    const type: PaneActions["type"] = (words) => {
+      const id = sessionRef.current;
+      if (id === null || words.length === 0) return;
+      if (words.includes(null)) {
+        showNotice(REFUSED);
+        return;
+      }
+      lineCountable = false;
+      pastePath(id, `${words.join(" ")} `, term.modes.bracketedPasteMode);
+      term.focus();
+    };
     paneActions.set(tab, {
       jump: blocks.jump,
       copyOutput,
-      pasteFiles: (paths) => {
-        const id = sessionRef.current;
-        if (id === null || paths.length === 0) return;
-        lineCountable = false;
-        pastePath(id, `${paths.map((path) => shellPath(profile, path)).join(" ")} `, term.modes.bracketedPasteMode);
-        term.focus();
-      },
-      type: (text) => {
-        const id = sessionRef.current;
-        if (id === null) return;
-        lineCountable = false;
-        pastePath(id, text, term.modes.bracketedPasteMode);
-        term.focus();
-      },
+      pasteFiles: (paths) => type(paths.map((path) => shellPath(profile, path))),
+      type,
       run: (command) => {
         const id = sessionRef.current;
         // A program that runs would take it as its input.
@@ -1725,7 +1725,7 @@ export function TerminalPane({
           info={shellInfo.info}
           moment={String(shellInfo.prompts)}
           onRun={(command) => paneActions.get(tab)?.run(command)}
-          onRefused={() => showNotice("That name has characters a command cannot carry")}
+          onRefused={() => showNotice(REFUSED)}
           onChanges={onChanges}
           onLeave={() => termRef.current?.focus()}
         />

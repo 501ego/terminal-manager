@@ -35,7 +35,7 @@ import { TabMenu } from "./tab-menu";
 import { ProgressBar } from "./progress-bar";
 import { ReviewPanel } from "./review-panel";
 import { useGitChanges } from "./git-changes";
-import { shellPath } from "./shell-path";
+import { claudeFile, shellPath } from "./shell-word";
 import { abbreviateHome, useHome } from "./home-path";
 import { describeError, logFailure, logLine, NOTICE_MS, paneActions, saveAllScrollback, TerminalPane } from "./terminal-view";
 import { MarkdownView } from "./markdown-view";
@@ -710,8 +710,7 @@ export function App() {
     if (activeTab === undefined) return;
     const base = `${activeTab.cwd ?? ""}/`;
     const near = path.startsWith(base) ? path.slice(base.length) : path;
-    const quoted = near.includes(" ") ? `@"${near}"` : `@${near}`;
-    paneActions.get(activeTab.id)?.type(`${activeTab.claudeActive === true ? quoted : shellPath(activeTab.profile, near)} `);
+    paneActions.get(activeTab.id)?.type([activeTab.claudeActive === true ? claudeFile(near) : shellPath(activeTab.profile, near)]);
   };
   const signalled = (kind: TabSignal["kind"]): string[] =>
     sidebarOrder(state).filter((id) => id !== activeId && state.tabs.some((tab) => tab.id === id && tabSignal(tab).kind === kind));

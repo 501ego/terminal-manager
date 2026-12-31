@@ -8,8 +8,9 @@ import { abbreviateHome, useHome } from "./home-path";
 import { Icon, type IconName } from "./icons";
 import { openFolder, openFolderInEditor } from "./open-folder";
 import { IS_WINDOWS } from "./platform";
-import { isBranchName, shellWord, type PromptInfo } from "./prompt-info";
+import { isBranchName, type PromptInfo } from "./prompt-info";
 import type { ChipName } from "./settings";
+import { shellWord } from "./shell-word";
 import { logFailure } from "./terminal-view";
 
 interface Branches {
