@@ -17,6 +17,7 @@ import { windowShortcut } from "./shortcuts";
 import { hostPath, registerPathLinks } from "./path-links";
 import { isTextPath } from "./text-doc";
 import { osc52Text } from "./osc52";
+import { shellPath } from "./shell-path";
 import { pasteText } from "./paste-text";
 import { copyText, saveClipboardImage } from "./clipboard";
 import { sendCommittedText } from "./ime-input";
@@ -24,6 +25,9 @@ import { IS_WINDOWS } from "./platform";
 import { createWriteQueue } from "./write-queue";
 import { noteOutput } from "./output-clock";
 import { watchPrompt } from "./shell-prompt";
+import { watchCommands } from "./command-blocks";
+import { stepsTo } from "./click-cursor";
+import { oscProgress, type Progress } from "./progress";
 import { debugEnabled, debugLog, debugOnChange } from "./debug-log";
 import {
   buildItems,
@@ -65,6 +69,17 @@ const AUTO_POPUP_MIN_ITEMS = 2;
 /** How long a short notice stays on screen. */
 export const NOTICE_MS = 3000;
 const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker, .close-dialog";
+/** What the window can ask of the terminal of a tab. */
+export interface PaneActions {
+  /** Goes to the command before (-1) or after (+1) the one shown. */
+  jump: (step: -1 | 1) => void;
+  copyOutput: () => void;
+  /** Types the paths of files dropped on the pane. */
+  pasteFiles: (paths: readonly string[]) => void;
+}
+
+/** The actions of every mounted terminal, by tab id. */
+export const paneActions = new Map<string, PaneActions>();
 const scrollbackSavers = new Map<string, () => Promise<void>>();
 let historyStore: Promise<HistoryRecord[]> | null = null;
 const LINE_CONTINUATION = "\\\r";
@@ -335,7 +350,8 @@ function handlePaneShortcut(
  * Ctrl+C with a selection (native copy), Ctrl+Shift+C (copies the selection), Shift+Enter (sent as a bash line continuation),
  * F2 (tab rename, handled by the window listener), Ctrl+F or Ctrl+Shift+F (opens the find box through `onFind`),
  * Alt+Shift+ArrowRight / Alt+Shift+ArrowDown (split through `onSplit`), Ctrl+Shift+W (closes the pane
- * through `onClosePane`), and Ctrl+K (command palette), Ctrl+Shift+H (session history), Ctrl+T (new tab), Ctrl+Shift+T (reopen a tab) and
+ * through `onClosePane`), Ctrl+Shift+PageUp / PageDown (command before / after, through `onJump`), Ctrl+Shift+O (copies
+ * the output of a command through `onCopyOutput`), and Ctrl+K (command palette), Ctrl+Shift+H (session history), Ctrl+T (new tab), Ctrl+Shift+T (reopen a tab) and
  * Ctrl+Tab / Ctrl+Shift+Tab (next / previous tab) and those of `windowShortcut`, all handled by the window listener.
  */
 function handleShortcut(
@@ -345,9 +361,23 @@ function handleShortcut(
   onFind: () => void,
   onSplit: (dir: "row" | "column") => void,
   onClosePane: () => void,
+  onJump: (step: -1 | 1) => void,
+  onCopyOutput: () => void,
 ): boolean {
   if (event.key === "F2") {
     return false;
+  }
+  if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey) {
+    const run =
+      event.key === "PageUp" ? () => onJump(-1)
+      : event.key === "PageDown" ? () => onJump(1)
+      : event.key.toLowerCase() === "o" ? onCopyOutput
+      : null;
+    if (run !== null) {
+      event.preventDefault();
+      if (event.type === "keydown") run();
+      return false;
+    }
   }
   if (handlePaneShortcut(event, onSplit, onClosePane)) {
     return false;
@@ -434,6 +464,7 @@ export function TerminalPane({
   onTitle,
   onCwd,
   onBranch,
+  onProgress,
   onDismissClaude,
   onStartCommandDone,
   onSplit,
@@ -467,6 +498,8 @@ export function TerminalPane({
   onTitle: (title: string) => void;
   onCwd: (cwd: string) => void;
   onBranch: (branch: string | null) => void;
+  /** The progress the program in the pane reports with OSC 9;4; null when it is over. */
+  onProgress: (progress: Progress | null) => void;
   onDismissClaude: () => void;
   onStartCommandDone: () => void;
   onSplit: (dir: "row" | "column") => void;
@@ -490,6 +523,7 @@ export function TerminalPane({
   const onBranchRef = useRef(onBranch);
 
   const onSplitRef = useRef(onSplit);
+  const onProgressRef = useRef(onProgress);
   const onDismissClaudeRef = useRef(onDismissClaude);
   const onStartCommandDoneRef = useRef(onStartCommandDone);
   const onClosePaneRef = useRef(onClosePane);
@@ -537,6 +571,7 @@ export function TerminalPane({
   onCwdRef.current = onCwd;
   onBranchRef.current = onBranch;
   onSplitRef.current = onSplit;
+  onProgressRef.current = onProgress;
   onDismissClaudeRef.current = onDismissClaude;
   onStartCommandDoneRef.current = onStartCommandDone;
   onClosePaneRef.current = onClosePane;
@@ -667,6 +702,24 @@ export function TerminalPane({
     const restartCount = (): void => {
       lineSent = 0;
       lineCountable = true;
+    };
+    const blocks = watchCommands(term);
+    const copyOutput = (): void => {
+      const text = blocks.output();
+      if (text === null) {
+        showNotice("No command output to copy");
+        return;
+      }
+      const lines = text.split("\n").length;
+      copyText(text)
+        .then(() => showNotice(`Copied ${lines} ${lines === 1 ? "line" : "lines"} of output`))
+        .catch(logFailure("copy_output"));
+    };
+    let progress: Progress | null = null;
+    const setProgress = (next: Progress | null): void => {
+      if (next?.kind === progress?.kind && next?.value === progress?.value) return;
+      progress = next;
+      onProgressRef.current(next);
     };
     let gen = 0;
     let lastLine: string | null = null;
@@ -1019,6 +1072,7 @@ export function TerminalPane({
         if (key !== "\r" && !PLAIN_INPUT.test(key)) lineCountable = false;
       }),
       term.onData((data) => {
+        blocks.release();
         typed = isTypedChar(data);
         if (isAnswerKey(data)) onAnswerKeyRef.current();
         if (data !== "\r") {
@@ -1060,6 +1114,13 @@ export function TerminalPane({
         if (text !== null) copyWhenFocused(text);
         return true;
       }),
+      blocks,
+      term.parser.registerOscHandler(9, (data) => {
+        const next = oscProgress(data);
+        if (next === undefined) return false;
+        setProgress(next);
+        return true;
+      }),
       term.parser.registerOscHandler(133, (data) => {
         if (debugEnabled()) {
           const { cursorX, cursorY, baseY, viewportY, type } = term.buffer.active;
@@ -1071,11 +1132,15 @@ export function TerminalPane({
         if (data === "C") {
           if (sessionRef.current !== null) {
             pendingStart = performance.now();
+            blocks.onOutput();
             onCommandStartRef.current();
           }
           return true;
         }
         if (data === "A") {
+          blocks.onPrompt();
+          // A program that was cut short leaves its bar behind.
+          setProgress(null);
           if (prompt.onPromptMark()) promptIsBack();
           return true;
         }
@@ -1092,6 +1157,7 @@ export function TerminalPane({
         if (prompts > 0) restartCount();
         const start = pendingStart;
         pendingStart = null;
+        blocks.onEnd();
         const taken = pending;
         pending = null;
         const payload = data.slice(2);
@@ -1149,6 +1215,50 @@ export function TerminalPane({
       else if (text !== "") term.paste(text);
     };
     container.addEventListener("paste", onPaste, { capture: true });
+
+    // A click on the line being typed moves the shell cursor there, with arrow keys as if typed. Not the click that
+    // brings the focus to the pane, nor one that selects text or goes to a program that reads the mouse.
+    let press: { x: number; y: number } | null = null;
+    const onPress = (event: MouseEvent): void => {
+      const plain = event.button === 0 && event.detail === 1 && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
+      const hadFocus = document.hasFocus() && document.activeElement === term.textarea;
+      press = plain && hadFocus && !term.hasSelection() ? { x: event.clientX, y: event.clientY } : null;
+    };
+    const onRelease = (event: MouseEvent): void => {
+      const from = press;
+      press = null;
+      const start = inputAnchor();
+      const id = sessionRef.current;
+      if (from === null || start === null || id === null || pendingStart !== null || !settingsRef.current.clickMovesCursor) return;
+      if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > 3 || term.hasSelection()) return;
+      const buffer = term.buffer.active;
+      if (buffer.type !== "normal" || term.modes.mouseTrackingMode !== "none") return;
+      const screen = container.querySelector(".xterm-screen")?.getBoundingClientRect();
+      if (screen === undefined) return;
+      const target = {
+        x: Math.round(((from.x - screen.left) / screen.width) * term.cols - 0.25),
+        y: buffer.viewportY + Math.floor(((from.y - screen.top) / screen.height) * term.rows),
+      };
+      const cursor = { x: buffer.cursorX, y: buffer.baseY + buffer.cursorY };
+      const steps = stepsTo(buffer, term.cols, { x: start.x, y: start.marker.line }, cursor, target);
+      if (steps === 0) return;
+      lineCountable = false;
+      const arrow = `\x1b${term.modes.applicationCursorKeysMode ? "O" : "["}${steps < 0 ? "D" : "C"}`;
+      writeInput(id, arrow.repeat(Math.abs(steps)));
+    };
+    container.addEventListener("mousedown", onPress, { capture: true });
+    container.addEventListener("mouseup", onRelease);
+    paneActions.set(tab, {
+      jump: blocks.jump,
+      copyOutput,
+      pasteFiles: (paths) => {
+        const id = sessionRef.current;
+        if (id === null || paths.length === 0) return;
+        lineCountable = false;
+        pastePath(id, `${paths.map((path) => shellPath(profile, path)).join(" ")} `, term.modes.bracketedPasteMode);
+        term.focus();
+      },
+    });
 
     const writeScrollback = (): Promise<void> => {
       if (!dirty) {
@@ -1256,6 +1366,8 @@ export function TerminalPane({
             () => setFindOpen(true),
             (dir) => onSplitRef.current(dir),
             () => onClosePaneRef.current(),
+            blocks.jump,
+            copyOutput,
           );
         });
         listeners.push(
@@ -1285,6 +1397,9 @@ export function TerminalPane({
       anchor?.marker.dispose();
       disposeGhost();
       container.removeEventListener("paste", onPaste, { capture: true });
+      container.removeEventListener("mousedown", onPress, { capture: true });
+      container.removeEventListener("mouseup", onRelease);
+      paneActions.delete(tab);
       observer?.disconnect();
       if (sessionRef.current !== null) {
         killSession(sessionRef.current);

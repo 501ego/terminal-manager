@@ -90,6 +90,62 @@ input {
   --sep-color: var(--danger);
 }
 
+/* The command `jump` went to, for a moment. */
+.tm-block-mark {
+  box-sizing: border-box;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  pointer-events: none;
+}
+
+.progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  height: 2px;
+  overflow: hidden;
+  pointer-events: none;
+  --progress: var(--accent);
+}
+
+.progress.error {
+  --progress: var(--danger);
+}
+
+.progress.paused {
+  --progress: var(--warning);
+}
+
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--progress);
+  transition: width 200ms;
+}
+
+@keyframes progress-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(400%);
+  }
+}
+
+.progress.unknown span {
+  width: 25%;
+  animation: progress-slide 1.4s ease-in-out infinite;
+}
+
+.tab-row .progress {
+  top: auto;
+  bottom: 0;
+  left: 8px;
+  right: 8px;
+}
+
 .suggest-popup {
   box-sizing: border-box;
   position: absolute;
@@ -572,6 +628,15 @@ input {
   background: color-mix(in srgb, var(--accent) 20%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 60%, transparent);
   pointer-events: none;
+}
+
+.drop-preview.files {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .pane-error {

@@ -115,6 +115,7 @@ export function SettingsDialog({
             />
             <Toggle label="New tabs open in the current folder" checked={settings.newTabHere} onChange={(value) => update("newTabHere", value)} />
             <Choice label="Scrollback lines" value={settings.scrollback} options={same(SCROLLBACK_SIZES)} onChange={(value) => update("scrollback", value)} />
+            <Toggle label="Click moves the cursor in the command line" checked={settings.clickMovesCursor} onChange={(value) => update("clickMovesCursor", value)} />
             <Toggle label="Copy on select" checked={settings.copyOnSelect} onChange={(value) => update("copyOnSelect", value)} />
             <Toggle label="Confirm multi-line paste" checked={settings.confirmMultilinePaste} onChange={(value) => update("confirmMultilinePaste", value)} />
             <Toggle label="Confirm before closing window" checked={settings.confirmClose} onChange={(value) => update("confirmClose", value)} />

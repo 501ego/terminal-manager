@@ -1,4 +1,5 @@
 import { useRef, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent } from "react";
+import { ProgressBar } from "./progress-bar";
 import { SignalMark } from "./signal-mark";
 import { displayTitle, tabSignal, type Action, type Tab } from "./tab-state";
 
@@ -134,6 +135,7 @@ export function TabRow({
           {status}
         </button>
       )}
+      {tab.progress && <ProgressBar progress={tab.progress} />}
       <button type="button" className="ib tab-more" aria-label="Tab options" title="Tab options" onClick={openMenu}>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
           <circle cx="12" cy="5" r="1.7" />

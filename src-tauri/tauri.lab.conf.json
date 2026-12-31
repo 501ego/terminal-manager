@@ -10,7 +10,7 @@
         "height": 650,
         "visible": false,
         "backgroundColor": "#21252B",
-        "dragDropEnabled": false,
+        "dragDropEnabled": true,
         "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
       }
     ]

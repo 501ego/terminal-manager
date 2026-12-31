@@ -36,6 +36,8 @@ export type Settings = {
   minContrast: (typeof MIN_CONTRASTS)[number];
   /** Opens a new tab in the folder of the active one instead of the home folder. */
   newTabHere: boolean;
+  /** Moves the cursor of the shell to a click on the line being typed. */
+  clickMovesCursor: boolean;
   /** What shows a desktop notification while the window is not in front. */
   notify: (typeof NOTIFY_LEVELS)[number];
   /** Writes a verbose trace (suggestions, shell markers, Claude events, paste) to `debug.log`; for diagnosing bugs. */
@@ -60,6 +62,7 @@ export const DEFAULT_SETTINGS: Settings = {
   dimPanes: true,
   minContrast: 3,
   newTabHere: true,
+  clickMovesCursor: true,
   notify: "all",
   debugLog: false,
 };
@@ -160,6 +163,7 @@ export function parseSettings(raw: string | null): Settings {
     dimPanes: booleanOr(doc.dimPanes, DEFAULT_SETTINGS.dimPanes),
     minContrast: MIN_CONTRASTS.find((ratio) => ratio === doc.minContrast) ?? DEFAULT_SETTINGS.minContrast,
     newTabHere: booleanOr(doc.newTabHere, DEFAULT_SETTINGS.newTabHere),
+    clickMovesCursor: booleanOr(doc.clickMovesCursor, DEFAULT_SETTINGS.clickMovesCursor),
     notify: oneOf(doc.notify, NOTIFY_LEVELS, DEFAULT_SETTINGS.notify),
     debugLog: booleanOr(doc.debugLog, DEFAULT_SETTINGS.debugLog),
   };

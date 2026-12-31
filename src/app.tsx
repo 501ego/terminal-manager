@@ -1,6 +1,7 @@
 import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { quietFor, settledTabs } from "./output-clock";
 import { debugLog, setDebugLog } from "./debug-log";
@@ -30,7 +31,8 @@ import {
 import { Sidebar } from "./sidebar";
 import type { PaneDrop } from "./sidebar-drag";
 import { TabMenu } from "./tab-menu";
-import { describeError, logFailure, logLine, NOTICE_MS, saveAllScrollback, TerminalPane } from "./terminal-view";
+import { ProgressBar } from "./progress-bar";
+import { describeError, logFailure, logLine, NOTICE_MS, paneActions, saveAllScrollback, TerminalPane } from "./terminal-view";
 import { MarkdownView } from "./markdown-view";
 import { saveTextFile, TextView } from "./text-view";
 import { isTextPath } from "./text-doc";
@@ -109,6 +111,10 @@ function cycledTab(state: State, activeId: string | null, step: number): string 
   if (order.length < 2) return null;
   const at = activeId === null ? -1 : order.indexOf(activeId);
   return order[(at + step + order.length) % order.length];
+}
+
+function rectStyle(rect: Rect): CSSProperties {
+  return { left: `${rect.left}%`, top: `${rect.top}%`, width: `${rect.width}%`, height: `${rect.height}%` };
 }
 
 function halfRect(rect: Rect, side: DockSide): Rect {
@@ -201,6 +207,7 @@ export function App() {
   const [dropPreview, setDropPreview] = useState<DropTarget | null>(null);
   const [agentNotice, setAgentNotice] = useState<{ text: string } | null>(null);
   const [closedNotice, setClosedNotice] = useState<string | null>(null);
+  const [fileTarget, setFileTarget] = useState<string | null>(null);
   const lastClosed = useRef<{ entry: unknown; count: number }>({ entry: undefined, count: 0 });
   useEffect(() => {
     const closed = state.closed ?? [];
@@ -220,6 +227,31 @@ export function App() {
   useEffect(() => {
     window.addEventListener("keydown", trapTab, true);
     return () => window.removeEventListener("keydown", trapTab, true);
+  }, []);
+  useEffect(() => {
+    let stop: UnlistenFn | null = null;
+    let disposed = false;
+    const paneAt = (x: number, y: number): string | null =>
+      document.elementFromPoint(x / devicePixelRatio, y / devicePixelRatio)?.closest<HTMLElement>("[data-pane]")?.dataset.pane ?? null;
+    // From Tauri, as the page only gets the names of the files, not their paths.
+    getCurrentWebview()
+      .onDragDropEvent(({ payload }) => {
+        const pane = payload.type === "leave" ? null : paneAt(payload.position.x, payload.position.y);
+        const target = pane !== null && paneActions.has(pane) ? pane : null;
+        setFileTarget(payload.type === "drop" ? null : target);
+        if (payload.type !== "drop" || target === null) return;
+        dispatch({ type: "activate", id: target });
+        paneActions.get(target)?.pasteFiles(payload.paths);
+      })
+      .then((unlisten) => {
+        if (disposed) unlisten();
+        else stop = unlisten;
+      })
+      .catch(logFailure("drag_drop"));
+    return () => {
+      disposed = true;
+      stop?.();
+    };
   }, []);
   /** Tells the user about tab `id` through the desktop when the window is not in front. */
   const notifyAway = (level: "commands" | "claude", id: string, text: string): void => {
@@ -702,6 +734,13 @@ export function App() {
           { label: "Remove from split view", hint: "Pane", run: () => dispatch({ type: "undock", id: activeId }) },
         );
       }
+      const pane = paneActions.get(activeId);
+      if (pane !== undefined) {
+        paneItems.push(
+          { label: "Copy output of last command", hint: "Ctrl+Shift+O", run: pane.copyOutput },
+          { label: "Go to previous command", hint: "Ctrl+Shift+PageUp", run: () => pane.jump(-1) },
+        );
+      }
       paneItems.push(
         { label: "Close tab", hint: "Tab", run: () => guardedDispatch({ type: "close", id: activeId }) },
         { label: "Rename tab", hint: "Tab", run: () => dispatch({ type: "renameStart", id: activeId }) },
@@ -830,6 +869,7 @@ export function App() {
               return (
                 <div
                   key={tab.id}
+                  data-pane={tab.id}
                   className={settings.dimPanes && shownRects.size > 1 && tab.id !== activeId ? "pane-slot dimmed" : "pane-slot"}
                   style={{
                     left: `${box.left}%`,
@@ -840,6 +880,7 @@ export function App() {
                   }}
                   onPointerDown={() => dispatch({ type: "activate", id: tab.id })}
                 >
+                  {tab.progress && <ProgressBar progress={tab.progress} />}
                   {members.has(tab.id) && tab.doc === undefined && (
                     <div
                       className={tab.id === activeId ? "pane-header active" : "pane-header"}
@@ -925,6 +966,7 @@ export function App() {
                       onTitle={(title) => dispatch({ type: "autoTitle", id: tab.id, title })}
                       onCwd={(cwd) => dispatch({ type: "cwd", id: tab.id, cwd })}
                       onBranch={(branch) => dispatch({ type: "branch", id: tab.id, branch })}
+                      onProgress={(progress) => dispatch({ type: "progress", id: tab.id, progress })}
                       onDismissClaude={() => dispatch({ type: "claudeDismiss", id: tab.id, at: Date.now() })}
                       onStartCommandDone={() => dispatch({ type: "claudeRun", id: tab.id, command: null })}
                       onSplit={(dir) => dispatch({ type: "split", id: tab.id, dir })}
@@ -965,15 +1007,7 @@ export function App() {
             <div className="pane-error">{profilesError}</div>
           )}
           {dropPreview !== null && (
-            <div
-              className="drop-preview"
-              style={{
-                left: `${dropPreview.rect.left}%`,
-                top: `${dropPreview.rect.top}%`,
-                width: `${dropPreview.rect.width}%`,
-                height: `${dropPreview.rect.height}%`,
-              }}
-            />
+            <div className="drop-preview" style={rectStyle(dropPreview.rect)} />
           )}
           {profilesError === null &&
             activeId !== null &&
@@ -1009,6 +1043,11 @@ export function App() {
                 title="Double click for equal panes"
               />
             ))}
+          {fileTarget !== null && (
+            <div className="drop-preview files" style={rectStyle(shownRects.get(fileTarget) ?? FULL_RECT)}>
+              Drop to type the path
+            </div>
+          )}
           {closedNotice !== null && (
             <div className="pane-notice action" role="status">
               Closed {closedNotice}

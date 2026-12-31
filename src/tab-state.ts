@@ -1,3 +1,4 @@
+import type { Progress } from "./progress";
 import { balance, leaves, MAX_RATIO, MIN_RATIO, removeLeaf, setRatio, splitLeaf, type Layout } from "./pane-layout";
 
 /** One tab in the sidebar: a terminal backed by one PTY session, or a markdown or text viewer of the file `doc` (never saved). */
@@ -45,6 +46,8 @@ export interface Tab {
   lastDurationMs?: number;
   /** A shell command (Claude Code included) runs in the tab: between its OSC 133 C and the next prompt. */
   commandRunning?: boolean;
+  /** The progress its program reports; null or undefined for none. */
+  progress?: Progress | null;
 }
 
 /** A past Claude Code session of a tab: its id, its name when known, and when it was last seen (Unix ms). */
@@ -211,6 +214,7 @@ export type Action =
   | { type: "branch"; id: string; branch: string | null }
   | { type: "command"; id: string; exit: number; durationMs: number }
   | { type: "commandStart"; id: string }
+  | { type: "progress"; id: string; progress: Progress | null }
   | { type: "split"; id: string; dir: "row" | "column" }
   /** Opens a new shell tab like tab `id` (folder, profile, section) right below it. */
   | { type: "duplicate"; id: string }
@@ -439,6 +443,7 @@ function restoreTab(tab: Tab): Tab {
     claudeBackground: undefined,
     claudeTranscript: null,
     startCommand: undefined,
+    progress: null,
   };
 }
 
@@ -945,6 +950,8 @@ export function reducer(state: State, action: Action): State {
     case "commandStart":
       // A command that is still running has no result yet; the previous exit code must not keep the dot red.
       return patchTab(state, action.id, { lastExit: undefined, lastDurationMs: undefined, commandRunning: true });
+    case "progress":
+      return patchTab(state, action.id, { progress: action.progress });
     case "split":
       return splitTab(state, action.id, action.dir);
     case "duplicate":
