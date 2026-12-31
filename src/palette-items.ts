@@ -3,7 +3,7 @@ import { abbreviateHome } from "./home-path";
 import { ago } from "./session-history";
 import { canSplit, displayTitle, groupOf, type Action, type ClaudeRecord, type Profile, type State, type Tab } from "./tab-state";
 import type { PaneActions } from "./terminal-view";
-import { THEMES, type ThemeId } from "./themes";
+import { themesFor, type ThemeId } from "./themes";
 
 /** What the command palette offers acts on. */
 export interface PaletteContext {
@@ -20,6 +20,8 @@ export interface PaletteContext {
   openSettings: () => void;
   openHistory: () => void;
   setTheme: (theme: ThemeId) => void;
+  /** The mode of the system that the theme follows; null when it follows none. */
+  scheme: "dark" | "light" | null;
 }
 
 function openTabs({ state, home, dispatch }: PaletteContext): PaletteItem[] {
@@ -96,12 +98,12 @@ function app({ state, profiles, reviewOpen, dispatch, toggleReview, openSettings
 
 /** Everything the command palette offers besides the files of the folder. */
 export function paletteItems(context: PaletteContext): PaletteItem[] {
-  const { state, setTheme } = context;
+  const { state, scheme, setTheme } = context;
   const active = state.tabs.find((tab) => tab.id === state.activeId);
   return [
     ...openTabs(context),
     ...(active === undefined ? [] : [...activeTab(context, active.id), ...claude(context, active)]),
     ...app(context),
-    ...THEMES.map((theme): PaletteItem => ({ label: `Theme: ${theme.label}`, group: "Themes", icon: "palette", theme: theme.id, run: () => setTheme(theme.id) })),
+    ...themesFor(scheme).map((theme): PaletteItem => ({ label: `Theme: ${theme.label}`, group: "Themes", icon: "palette", theme: theme.id, run: () => setTheme(theme.id) })),
   ];
 }

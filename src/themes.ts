@@ -11,7 +11,6 @@ export type ThemeId =
   | "warp-dark"
   | "github-dark"
   | "zenwritten-dark"
-  | "posterpole"
   | "jellybeans"
   | "apprentice";
 
@@ -339,47 +338,6 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
     },
   },
   {
-    id: "posterpole",
-    label: "Posterpole",
-    scheme: "dark",
-    terminal: {
-      foreground: "#C6C0B9",
-      background: "#25222A",
-      cursor: "#C6C0B9",
-      cursorAccent: "#25222A",
-      selectionBackground: "#4D4D4D",
-      black: "#2C2C30",
-      red: "#A97070",
-      green: "#778C73",
-      yellow: "#CC9166",
-      blue: "#6C7F93",
-      magenta: "#B894AF",
-      cyan: "#8EA4A2",
-      white: "#AFA79D",
-      brightBlack: "#A5A59C",
-      brightRed: "#BC8F8F",
-      brightGreen: "#92A38F",
-      brightYellow: "#D9AC8C",
-      brightBlue: "#8A99A8",
-      brightMagenta: "#CCB3C6",
-      brightCyan: "#AABBBA",
-      brightWhite: "#C6C0B9",
-    },
-    ui: {
-      bg: "#25222A",
-      deep: "#1E1B22",
-      surface: "#312D38",
-      hover: "#2C2832",
-      border: "#443F4C",
-      text: "#C6C0B9",
-      muted: "#A09A95",
-      accent: "#B894AF",
-      danger: "#BC7E7E",
-      warning: "#CC9166",
-      success: "#92A38F",
-    },
-  },
-  {
     id: "jellybeans",
     label: "Jellybeans",
     scheme: "dark",
@@ -463,6 +421,11 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
     },
   },
 ];
+
+/** The themes to choose from for one mode of the system, or all of them for null. */
+export function themesFor(scheme: "dark" | "light" | null): typeof THEMES {
+  return scheme === null ? THEMES : THEMES.filter((theme) => theme.scheme === scheme);
+}
 
 /** Returns the built-in theme with the given `id`. */
 export function themeById(id: ThemeId): (typeof THEMES)[number] {

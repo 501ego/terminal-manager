@@ -695,6 +695,7 @@ export function App() {
     toggleReview: () => setReviewOpen(!reviewOpen),
     openSettings: () => setSettingsOpen(true),
     openHistory: () => setHistoryScope(historyScopeOf(activeTab)),
+    scheme: !settings.followSystem ? null : systemDark ? "dark" : "light",
     setTheme: (theme) => changeSettings({ ...settings, [ownSettings === settings ? "theme" : "lightTheme"]: theme }),
   });
   const openPaletteFile = (rel: string, listedCwd: string) => {

@@ -3,8 +3,8 @@ import { useFocusBack } from "./focus-back";
 import { Icon, Keys, type IconName } from "./icons";
 import { installedFonts } from "./installed-fonts";
 import type { Profile } from "./tab-state";
-import { CHIP_NAMES, FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, zoomed, type ChipName, type Settings } from "./settings";
-import { THEMES, type ThemeId } from "./themes";
+import { CHIP_NAMES, DEFAULT_SETTINGS, FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, zoomed, type ChipName, type Settings } from "./settings";
+import { themeById, themesFor, type ThemeId } from "./themes";
 
 function Card({ title, children }: Readonly<{ title?: string; children: ReactNode }>) {
   return (
@@ -103,12 +103,12 @@ function ChipsShown({ value, onChange }: Readonly<{ value: readonly ChipName[]; 
 }
 
 /** Every theme as a small terminal painted with its own colors. */
-function ThemeGallery({ title, value, onChange }: Readonly<{ title: string; value: ThemeId; onChange: (id: ThemeId) => void }>) {
+function ThemeGallery({ title, scheme, value, onChange }: Readonly<{ title: string; scheme: "dark" | "light" | null; value: ThemeId; onChange: (id: ThemeId) => void }>) {
   return (
     <section className="set-card">
       <h3>{title}</h3>
       <div className="themes">
-        {THEMES.map(({ id, label, ui, terminal }) => (
+        {themesFor(scheme).map(({ id, label, ui, terminal }) => (
           <button key={id} type="button" className="theme" aria-pressed={id === value} onClick={() => onChange(id)}>
             <span className="theme-window" style={{ background: ui.bg, color: ui.text }}>
               <span className="theme-side" style={{ background: ui.deep }}>
@@ -214,14 +214,20 @@ export function SettingsDialog({
     (value: Settings[K]): void =>
       onChange({ ...settings, [field]: value });
 
+  /** A light theme in use becomes the one of the light mode. */
+  const followSystem = (on: boolean): void => {
+    const themes = on && themeById(settings.theme).scheme === "light" ? { theme: DEFAULT_SETTINGS.theme, lightTheme: settings.theme } : {};
+    onChange({ ...settings, ...themes, followSystem: on });
+  };
+
   const pages: Record<string, ReactNode> = {
     appearance: (
       <>
         <Card>
-          <Switch label="Follow the system" help="A light and a dark theme, as the system changes mode" checked={settings.followSystem} onChange={set("followSystem")} />
+          <Switch label="Follow the system" help="A light and a dark theme, as the system changes mode" checked={settings.followSystem} onChange={followSystem} />
         </Card>
-        <ThemeGallery title={settings.followSystem ? "Dark mode" : "Theme"} value={settings.theme} onChange={set("theme")} />
-        {settings.followSystem && <ThemeGallery title="Light mode" value={settings.lightTheme} onChange={set("lightTheme")} />}
+        <ThemeGallery title={settings.followSystem ? "Dark mode" : "Theme"} scheme={settings.followSystem ? "dark" : null} value={settings.theme} onChange={set("theme")} />
+        {settings.followSystem && <ThemeGallery title="Light mode" scheme="light" value={settings.lightTheme} onChange={set("lightTheme")} />}
         <Card title="Text">
           <Choice label="Font" value={settings.fontFamily} options={fonts.map((font) => [font, font] as const)} onChange={set("fontFamily")} />
           <div className="set-row" role="group" aria-label="Font size">

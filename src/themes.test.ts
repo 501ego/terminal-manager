@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { THEMES } from "./themes";
+import { THEMES, themesFor } from "./themes";
 
 function luminance(hex: string): number {
   const [r, g, b] = [1, 3, 5].map((at) => {
@@ -20,4 +20,10 @@ test.each(THEMES.map((theme) => [theme.label, theme] as const))("%s has readable
     expect(contrast(ui.muted, back)).toBeGreaterThanOrEqual(3.8);
   }
   for (const color of [ui.accent, ui.danger, ui.warning, ui.success]) expect(contrast(color, ui.deep)).toBeGreaterThanOrEqual(3);
+});
+
+test("each mode of the system only offers its own themes", () => {
+  expect(themesFor("light").map((theme) => theme.scheme)).not.toContain("dark");
+  expect(themesFor("dark").map((theme) => theme.scheme)).not.toContain("light");
+  expect(themesFor(null)).toHaveLength(THEMES.length);
 });
