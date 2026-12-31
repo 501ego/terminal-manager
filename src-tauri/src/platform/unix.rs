@@ -274,6 +274,8 @@ mod tests {
         let PtyPair { master, slave } = terminal();
         let mut bash = CommandBuilder::new(BASH);
         bash.args(["--norc", "--noprofile", "-i"]);
+        // Empty, not unset: else what is typed here ends in the history of the user, or of the tab that runs the tests.
+        bash.env("HISTFILE", "");
         let mut child = slave.spawn_command(bash).expect("spawn bash");
         drop(slave);
         let mut reader = master.try_clone_reader().expect("reader");
