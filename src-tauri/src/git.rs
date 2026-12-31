@@ -57,14 +57,18 @@ pub struct Diff {
     new_files: Vec<NewFile>,
 }
 
-/// The output of git with `args` in `dir`; `None` when it fails or is missing. Runs no program the repository names
-/// (external diffs, file monitors) and takes no lock from a git the user runs.
+/// The output of git with `args` in `dir`; `None` when it fails or is missing. It takes no lock from a git the user runs.
+///
+/// A repository can come from anyone, as in an unpacked archive, and the app asks about it as soon as a shell enters it.
+/// So nothing its config names may run: no file monitor, no hook, and no transport to fetch what it lacks. `diff` closes
+/// the ways that only a diff has.
 fn git(dir: &Path, args: &[&str]) -> Option<Vec<u8>> {
     let mut command = Command::new("git");
     command
-        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.quotePath=false"])
         .args(args)
         .current_dir(dir)
+        .env("GIT_ALLOW_PROTOCOL", "")
         .env("LC_ALL", "C");
     let output = platform::hide_console(&mut command).output().ok()?;
     output.status.success().then_some(output.stdout)
@@ -75,6 +79,42 @@ fn repository(cwd: &str) -> Option<PathBuf> {
     let dir = normalize(cwd, None).filter(|dir| dir.is_dir())?;
     let root = String::from_utf8(git(&dir, &["rev-parse", "--show-toplevel"])?).ok()?;
     Some(PathBuf::from(root.trim_end_matches(['\r', '\n']))).filter(|root| root.is_dir())
+}
+
+/// The options that turn off the filters that the config of the repository at `root` defines, which would run on every
+/// file that changed; those of the user, such as Git LFS, stay. `None` when that cannot be done: git is older than 2.26,
+/// or a name does not fit in an option.
+fn without_own_filters(root: &Path) -> Option<Vec<String>> {
+    let config = String::from_utf8(git(root, &["config", "--list", "--show-scope", "-z"])?).ok()?;
+    let mut fields = config.split_terminator('\0');
+    let mut options = Vec::new();
+    while let (Some(scope), Some(entry)) = (fields.next(), fields.next()) {
+        let key = entry.split_once('\n').map_or(entry, |(key, _)| key);
+        let Some(name) = key.strip_prefix("filter.").and_then(|rest| rest.strip_suffix(".clean").or(rest.strip_suffix(".process"))) else {
+            continue;
+        };
+        if matches!(scope, "system" | "global" | "command") {
+            continue;
+        }
+        if name.contains('=') {
+            return None;
+        }
+        for setting in ["clean=", "process=", "required=false"] {
+            options.extend(["-c".to_string(), format!("filter.{name}.{setting}")]);
+        }
+    }
+    Some(options)
+}
+
+/// The output of `git diff` with `args` between the last commit and the working tree of the repository at `root`. It runs
+/// no program for the user's or the repository's diffs, nor looks inside submodules, whose config is their own.
+fn diff(root: &Path, args: &[&str]) -> Option<String> {
+    let filters = without_own_filters(root)?;
+    let mut all: Vec<&str> = filters.iter().map(String::as_str).collect();
+    all.extend(["diff", "--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty", "--submodule=short"]);
+    all.extend(args);
+    all.push("HEAD");
+    git(root, &all).map(|output| String::from_utf8_lossy(&output).into_owned())
 }
 
 fn new_paths(root: &Path) -> Vec<String> {
@@ -104,8 +144,7 @@ fn cut_patch(mut patch: String, max: usize) -> (String, bool) {
 #[tauri::command(async)]
 pub fn git_changes(cwd: String) -> Option<Changes> {
     let root = repository(&cwd)?;
-    let stat = git(&root, &["diff", "--no-ext-diff", "--no-textconv", "--shortstat", "HEAD"])?;
-    let mut changes = parse_shortstat(&String::from_utf8_lossy(&stat));
+    let mut changes = parse_shortstat(&diff(&root, &["--shortstat"])?);
     let new = new_paths(&root);
     changes.files += new.len() as u32;
     changes.added += new.iter().take(MAX_NEW_TEXTS).filter_map(|path| text_of(&root.join(path))).map(|text| text.lines().count() as u32).sum::<u32>();
@@ -116,8 +155,8 @@ pub fn git_changes(cwd: String) -> Option<Changes> {
 #[tauri::command(async)]
 pub fn git_diff(cwd: String) -> Option<Diff> {
     let root = repository(&cwd)?;
-    let args = ["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/", "HEAD"];
-    let (patch, truncated) = cut_patch(String::from_utf8_lossy(&git(&root, &args)?).into_owned(), MAX_PATCH_BYTES);
+    let patch = diff(&root, &["--no-color", "--find-renames", "--src-prefix=a/", "--dst-prefix=b/"])?;
+    let (patch, truncated) = cut_patch(patch, MAX_PATCH_BYTES);
     let new_files = new_paths(&root)
         .into_iter()
         .enumerate()
@@ -208,15 +247,28 @@ mod tests {
         assert_eq!(cut_patch("diff --git a/x b/x\n+ñññ\n".to_string(), 22), (String::new(), true));
     }
 
+    fn run(root: &Path, args: &[&str]) {
+        assert!(git(root, args).is_some(), "{args:?}");
+    }
+
+    /// A new repository with `files` in its only commit.
+    fn committed(name: &str, files: &[(&str, &str)]) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("tm-git-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        for (path, text) in files {
+            fs::write(root.join(path), text).unwrap();
+        }
+        run(&root, &["init", "-q"]);
+        run(&root, &["add", "."]);
+        run(&root, &["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x"]);
+        root
+    }
+
     #[test]
     fn git_diff_tells_changed_and_new_files_from_a_folder_inside_the_repository() {
-        let root = std::env::temp_dir().join(format!("tm-git-test-{}", std::process::id()));
+        let root = committed("diff", &[("a.txt", "one\n")]);
         fs::create_dir_all(root.join("in")).unwrap();
-        fs::write(root.join("a.txt"), "one\n").unwrap();
-        let run = |args: &[&str]| assert!(git(&root, args).is_some(), "{args:?}");
-        run(&["init", "-q"]);
-        run(&["add", "."]);
-        run(&["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x"]);
         fs::write(root.join("a.txt"), "two\n").unwrap();
         fs::write(root.join("new ñ.txt"), "hi\n").unwrap();
         fs::write(root.join("bin"), [0, 1]).unwrap();
@@ -232,5 +284,30 @@ mod tests {
             diff.new_files,
             [NewFile { path: "bin".into(), text: None }, NewFile { path: "new ñ.txt".into(), text: Some("hi\n".into()) }]
         );
+    }
+    #[test]
+    fn a_repository_runs_nothing_when_the_app_asks_for_its_changes() {
+        let root = committed("hostile", &[("a.txt", "one\n"), ("b.txt", "same\n"), (".gitattributes", "a.txt filter=x.y\n")]);
+        run(&root, &["config", "filter.x.y.clean", "touch ran-filter; cat"]);
+        run(&root, &["config", "filter.x.y.process", "touch ran-process"]);
+        run(&root, &["config", "filter.x.y.required", "true"]);
+        let hook = root.join(".git/hooks/post-index-change");
+        fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        fs::write(&hook, "#!/bin/sh\ntouch ran-hook\n").unwrap();
+        #[cfg(unix)]
+        fs::set_permissions(&hook, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+        fs::write(root.join("a.txt"), "two\n").unwrap();
+        // A file with another time and the same text makes git refresh its index, which has a hook.
+        fs::File::options().write(true).open(root.join("b.txt")).unwrap().set_modified(std::time::UNIX_EPOCH).unwrap();
+
+        let changes = git_changes(root.to_string_lossy().into_owned());
+        let ran: Vec<_> = fs::read_dir(&root).unwrap().flatten().map(|entry| entry.file_name()).filter(|name| name.to_string_lossy().starts_with("ran")).collect();
+        run(&root, &["config", "filter.a=b.clean", "touch ran"]);
+        let odd = git_changes(root.to_string_lossy().into_owned());
+
+        fs::remove_dir_all(&root).unwrap();
+        assert!(ran.is_empty(), "{ran:?}");
+        assert_eq!(changes, Some(Changes { files: 1, added: 1, removed: 1 }));
+        assert_eq!(odd, None);
     }
 }
