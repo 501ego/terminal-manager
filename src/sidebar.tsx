@@ -119,6 +119,7 @@ function SidebarStrip({
   sections,
   isActive,
   tabsOf,
+  numberOf,
   dispatch,
   onToggleCollapse,
   onNewTab,
@@ -128,6 +129,8 @@ function SidebarStrip({
   sections: Section[];
   isActive: (id: string) => boolean;
   tabsOf: (sectionId: string | null) => Tab[];
+  /** The digit that goes to a tab with Ctrl, shown while Ctrl is held; null for none. */
+  numberOf: (id: string) => number | null;
   dispatch: Dispatch<Action>;
   onToggleCollapse: () => void;
   onNewTab: () => void;
@@ -155,7 +158,7 @@ function SidebarStrip({
           title={displayTitle(tab)}
           onClick={() => dispatch({ type: "activate", id: tab.id })}
         >
-          {tab.claudeActive === true ? <Spark working={signal.kind === "working"} /> : TERMINAL_ICON}
+          {numberOf(tab.id) ?? (tab.claudeActive === true ? <Spark working={signal.kind === "working"} /> : TERMINAL_ICON)}
           {signal.kind !== "running" && signal.kind !== "idle" && signal.kind !== "working" && (
             <span className={classes("strip-badge", signal.kind, tab.attention === true && "attention")} title={signal.title} />
           )}
@@ -370,6 +373,7 @@ export function Sidebar({
           sections={state.sections}
           isActive={isActive}
           tabsOf={tabsOf}
+          numberOf={numberOf}
           dispatch={dispatch}
           onToggleCollapse={onToggleCollapse}
           onNewTab={addFirstTab}

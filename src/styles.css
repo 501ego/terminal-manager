@@ -1640,6 +1640,8 @@ button.changes-button:hover {
   border-radius: 6px;
   background: color-mix(in srgb, var(--tab-color) 22%, transparent);
   color: var(--tab-color);
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -1956,14 +1958,9 @@ button.changes-button:hover {
   background: color-mix(in srgb, var(--tab-color) 22%, transparent);
   /* A little of the text color keeps a pale one readable on a light theme. */
   color: color-mix(in srgb, var(--tab-color) 75%, var(--text));
-}
-
-/* Over the colors an active or working row gives its icon, or the number could not be read. */
-.tab-row .tab-select .tab-icon.number {
-  background: var(--accent);
-  color: var(--deep);
-  font-size: calc(var(--icon) * 0.6);
-  font-weight: 700;
+  /* Of its number, which takes the place of the drawing while Ctrl is held and is as tall as it. */
+  font-size: calc(var(--icon) / 2);
+  font-weight: 600;
 }
 
 .tab-icon svg {
@@ -2136,7 +2133,6 @@ button.changes-button:hover {
 }
 
 .spark.working {
-  color: var(--accent);
   animation: spark-turn 1.2s steps(6) infinite;
 }
 
@@ -2148,12 +2144,7 @@ button.changes-button:hover {
   display: inline-flex;
   flex-shrink: 0;
   margin: 0 -3.5px;
-}
-
-.tab-row.working .tab-icon,
-.strip-tile:has(.spark.working) {
-  background: color-mix(in srgb, var(--accent) 20%, transparent);
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
 }
 
 .tab-menu,

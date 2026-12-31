@@ -77,8 +77,8 @@ export function TabRow({
     if (tab.claudeActive === true) return <Spark working={signal.kind === "working"} />;
     return <Icon name={tab.doc === undefined ? "terminal" : "file"} size={14} />;
   };
-  const icon = number !== null ? <span className="tab-icon number">{number}</span> : <span className={calls ? `tab-icon ${signal.kind}` : "tab-icon"}>{glyph()}</span>;
-  const className = ["tab-row", active && "active", tab.attention === true && `attention ${signal.kind}`, selected && "selected", signal.kind === "working" && "working", held && "held"]
+  const icon = <span className={calls ? `tab-icon ${signal.kind}` : "tab-icon"}>{number ?? glyph()}</span>;
+  const className = ["tab-row", active && "active", tab.attention === true && `attention ${signal.kind}`, selected && "selected", held && "held"]
     .filter(Boolean)
     .join(" ");
   const inIcon = calls || signal.kind === "working" || (signal.kind === "running" && tab.claudeActive === true);
