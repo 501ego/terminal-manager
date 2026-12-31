@@ -50,6 +50,8 @@ function Choice<T extends string | number>({
   );
 }
 
+const themes = THEMES.map(({ id, label }) => [id, label] as const);
+
 const same = <T extends string | number>(values: readonly T[]): (readonly [T, string])[] => values.map((value) => [value, String(value)]);
 
 /**
@@ -82,7 +84,9 @@ export function SettingsDialog({
       <div className="settings-panel" role="dialog" aria-modal="true" aria-label="Settings" onKeyDown={onKeyDown}>
         <div className="settings-groups">
           <Group title="Appearance">
-            <Choice label="Theme" value={settings.theme} options={THEMES.map(({ id, label }) => [id, label] as const)} onChange={(value) => update("theme", value)} />
+            <Toggle label="Follow the light or dark mode of the system" checked={settings.followSystem} onChange={(value) => update("followSystem", value)} />
+            <Choice label={settings.followSystem ? "Dark theme" : "Theme"} value={settings.theme} options={themes} onChange={(value) => update("theme", value)} />
+            {settings.followSystem && <Choice label="Light theme" value={settings.lightTheme} options={themes} onChange={(value) => update("lightTheme", value)} />}
             <Choice label="Font" value={settings.fontFamily} options={same(fonts)} onChange={(value) => update("fontFamily", value)} />
             <Choice label="Font size" value={settings.fontSize} options={same(FONT_SIZES)} onChange={(value) => update("fontSize", value)} />
             <Choice label="Cursor" value={settings.cursorStyle} options={same(CURSOR_STYLES)} onChange={(value) => update("cursorStyle", value)} />

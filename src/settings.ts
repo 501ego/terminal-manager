@@ -27,6 +27,9 @@ export type Settings = {
   /** Where the short line colored by the exit code is drawn below each finished command (bash only), or off. */
   commandSeparator: SeparatorStyle;
   theme: ThemeId;
+  /** Uses `lightTheme` instead of `theme` while the system is in light mode. */
+  followSystem: boolean;
+  lightTheme: ThemeId;
   /** Veils the panes of a split view that do not have the focus. */
   dimPanes: boolean;
   /** Least contrast between a text and its background; xterm shifts the color of a text below it. 1 changes nothing. */
@@ -52,6 +55,8 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmClose: true,
   commandSeparator: "left",
   theme: "one-half-dark",
+  followSystem: false,
+  lightTheme: "one-half-light",
   dimPanes: true,
   minContrast: 3,
   newTabHere: true,
@@ -124,6 +129,14 @@ function oneOf<T extends string>(value: unknown, options: readonly T[], fallback
   return options.find((option) => option === value) ?? fallback;
 }
 
+function themeOr(value: unknown, fallback: ThemeId): ThemeId {
+  return oneOf(
+    value,
+    THEMES.map((theme) => theme.id),
+    fallback,
+  );
+}
+
 /** Parses `settings.json` text; never throws, falling back to the default of every missing or invalid field. */
 export function parseSettings(raw: string | null): Settings {
   const doc = raw === null ? null : parseDoc(raw);
@@ -141,11 +154,9 @@ export function parseSettings(raw: string | null): Settings {
     confirmMultilinePaste: booleanOr(doc.confirmMultilinePaste, DEFAULT_SETTINGS.confirmMultilinePaste),
     confirmClose: booleanOr(doc.confirmClose, DEFAULT_SETTINGS.confirmClose),
     commandSeparator: oneOf(doc.commandSeparator, SEPARATOR_STYLES, DEFAULT_SETTINGS.commandSeparator),
-    theme: oneOf(
-      doc.theme,
-      THEMES.map((theme) => theme.id),
-      DEFAULT_SETTINGS.theme,
-    ),
+    theme: themeOr(doc.theme, DEFAULT_SETTINGS.theme),
+    followSystem: booleanOr(doc.followSystem, DEFAULT_SETTINGS.followSystem),
+    lightTheme: themeOr(doc.lightTheme, DEFAULT_SETTINGS.lightTheme),
     dimPanes: booleanOr(doc.dimPanes, DEFAULT_SETTINGS.dimPanes),
     minContrast: MIN_CONTRASTS.find((ratio) => ratio === doc.minContrast) ?? DEFAULT_SETTINGS.minContrast,
     newTabHere: booleanOr(doc.newTabHere, DEFAULT_SETTINGS.newTabHere),

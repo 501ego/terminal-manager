@@ -49,6 +49,7 @@ import { ago, canSwitchClaude, historyScopeOf, resumesInTab, switchMessage, type
 import { layoutDividers, layoutRects, leaves, paneBeside, type Divider, type Rect } from "./pane-layout";
 
 const SAVE_DELAY_MS = 500;
+const DARK_QUERY = "(prefers-color-scheme: dark)";
 const FULL_RECT: Rect = { left: 0, top: 0, width: 100, height: 100 };
 const TAB_MENU_WIDTH = 252;
 const TAB_MENU_MARGIN = 8;
@@ -181,6 +182,15 @@ export function App() {
   const [pendingClaudeClose, setPendingClaudeClose] = useState<string[]>([]);
   const [worktreeFor, setWorktreeFor] = useState<Tab | null>(null);
   const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+  const [systemDark, setSystemDark] = useState(() => matchMedia(DARK_QUERY).matches);
+  useEffect(() => {
+    const query = matchMedia(DARK_QUERY);
+    const onChange = (): void => setSystemDark(query.matches);
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
+  /** The settings as they apply now, with the theme of the system's mode. */
+  const shownSettings = settings.followSystem && !systemDark ? { ...settings, theme: settings.lightTheme } : settings;
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -493,8 +503,8 @@ export function App() {
   };
 
   useEffect(() => {
-    applyUiTheme(themeById(settings.theme));
-  }, [settings.theme]);
+    applyUiTheme(themeById(shownSettings.theme));
+  }, [shownSettings.theme]);
 
   useEffect(() => {
     // A drop nothing handled (e.g. a link dragged onto the status bar) must never navigate the webview.
@@ -714,7 +724,7 @@ export function App() {
       ...THEMES.map((theme) => ({
         label: `Theme: ${theme.label}`,
         hint: "Theme",
-        run: () => changeSettings({ ...settings, theme: theme.id }),
+        run: () => changeSettings({ ...settings, [shownSettings === settings ? "theme" : "lightTheme"]: theme.id }),
       })),
     ];
   };
@@ -892,7 +902,7 @@ export function App() {
                       startCommand={tab.startCommand}
                       visible={shown}
                       focused={tab.id === activeId}
-                      settings={settings}
+                      settings={shownSettings}
                       resumeSlot={resumeSlot}
                       onExit={(code) => dispatch(code === 0 ? { type: "close", id: tab.id } : { type: "fail", id: tab.id })}
                       onCommand={(exit, durationMs) => {
