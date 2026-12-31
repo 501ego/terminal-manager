@@ -321,6 +321,11 @@ pub(crate) fn copy_text(_text: &str) -> Result<(), String> {
     Err("copying from the backend is only for Linux".to_string())
 }
 
+/// Keeps `command` from opening a console window.
+pub(crate) fn hide_console(command: &mut Command) -> &mut Command {
+    command.creation_flags(CREATE_NO_WINDOW)
+}
+
 /// Spawns `command` without a console window, breaking away from the app's kill-on-close job, so it outlives the app;
 /// falls back to a plain spawn when an enclosing job forbids breakaway.
 pub(crate) fn spawn_detached(command: &mut Command) -> io::Result<()> {

@@ -5,6 +5,8 @@ import { formatDuration, type Profile } from "./tab-state";
 import { logFailure } from "./terminal-view";
 import { hostPath } from "./path-links";
 import { abbreviateHome, useHome } from "./home-path";
+import { useGitChanges } from "./git-changes";
+import { Icon } from "./icons";
 
 /** Repeated Ctrl+clicks within this window open the folder once. */
 const OPEN_FOLDER_COOLDOWN_MS = 1500;
@@ -55,7 +57,7 @@ export function StatusBar({
   onShow,
   onSlot,
 }: Readonly<{
-  tab: { profile: string; cwd: string | null; branch: string | null; lastExit?: number; lastDurationMs?: number } | undefined;
+  tab: { profile: string; cwd: string | null; branch: string | null; lastExit?: number; lastDurationMs?: number; claudeBusy?: boolean } | undefined;
   profiles: Profile[];
   /** Tabs not on screen where Claude waits for an answer, and where it finished; each chip shows its first one. */
   waiting: readonly string[];
@@ -67,6 +69,9 @@ export function StatusBar({
   const [devBuild, setDevBuild] = useState(false);
   const home = useHome();
   const [ctrlHeld, setCtrlHeld] = useCtrlHeld();
+  // Not in WSL, whose git is another one.
+  const repository = tab === undefined || tab.profile.startsWith("wsl:") ? null : tab.cwd;
+  const changes = useGitChanges(repository, tab?.branch ?? null, `${tab?.lastExit} ${tab?.lastDurationMs} ${tab?.claudeBusy}`);
 
   useEffect(() => {
     getVersion().then(setVersion).catch(logFailure("app_version"));
@@ -88,18 +93,21 @@ export function StatusBar({
                 if (event.ctrlKey && tab.cwd !== null) openFolder(hostPath(tab.profile, tab.cwd));
               }}
             >
-              {abbreviateHome(tab.cwd, home)}
+              <Icon name="folder" size={13} />
+              <span>{abbreviateHome(tab.cwd, home)}</span>
             </span>
           )}
-          {tab.branch !== null && <span className="status-bar-branch" title="Git branch">
-              <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round">
-                <circle cx="3" cy="2.2" r="1.2" />
-                <circle cx="3" cy="8.8" r="1.2" />
-                <circle cx="8" cy="3.6" r="1.2" />
-                <path d="M3 3.4v4.2M8 4.8c0 1.8-5 1-5 2.8" />
-              </svg>
+          {tab.branch !== null && (
+            <span className="status-bar-branch" title={changes === null ? "Git branch" : `${changes.files} changed files since the last commit`}>
+              <Icon name="branch" size={13} />
               {tab.branch}
-            </span>}
+              {changes !== null && changes.files > 0 && (
+                <span className="status-bar-changes">
+                  {changes.files} <i>+{changes.added}</i> <b>−{changes.removed}</b>
+                </span>
+              )}
+            </span>
+          )}
           <span className="status-bar-profile">{profiles.find(([id]) => id === tab.profile)?.[1] ?? tab.profile}</span>
           {tab.lastExit !== undefined && (
             <span className={tab.lastExit === 0 ? "status-bar-exit ok" : "status-bar-exit"} title={`Last command: exit code ${tab.lastExit}`}>

@@ -1,14 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { logFailure } from "./terminal-view";
-import type { ThemeId } from "./themes";
+import { Icon, Keys, type IconName } from "./icons";
+import { themeById, type ThemeId } from "./themes";
 
 const MAX_ROWS = 50;
 
-/** One palette command: `label` is shown and matched, `hint` is shown beside it, `run` is called on activation. */
-export type PaletteItem = { label: string; hint: string; run: () => void; /** Theme to try while the row is selected. */ theme?: ThemeId };
+/** One palette command: `label` is matched; `group` is its heading, `detail` a second line, and `run` acts on it. */
+export type PaletteItem = {
+  label: string;
+  group: string;
+  icon: IconName;
+  detail?: string;
+  keys?: string;
+  /** A short note at the end of the row, such as an age. */
+  note?: string;
+  run: () => void;
+  /** Theme to try while the row is selected. */
+  theme?: ThemeId;
+};
 
-type Row = { key: string; label: string; hint: string; activate: () => void; score: number; theme?: ThemeId };
+type Row = PaletteItem & { key: string; score: number };
 
 /** Characters after which a substring match counts as a word start. */
 const WORD_SEPARATORS = "/\\ -_.";
@@ -40,6 +52,28 @@ export function score(text: string, query: string): number | null {
   if (at > 0) return WORD_SEPARATORS.includes(haystack[at - 1]) ? 1 : 2;
   const gap = subsequenceGap(haystack, needle);
   return gap === null ? null : 3 + gap / 1000;
+}
+
+function ThemeDot({ id }: Readonly<{ id: ThemeId }>) {
+  const { ui } = themeById(id);
+  return <span className="theme-dot" style={{ background: `linear-gradient(135deg, ${ui.bg} 50%, ${ui.accent} 50%)` }} />;
+}
+
+/** The keys that move through a list and take `action` on the selected row. */
+export function PaletteFooter({ action }: Readonly<{ action: string }>) {
+  return (
+    <div className="palette-footer">
+      <span>
+        <kbd>↑</kbd> <kbd>↓</kbd> Move
+      </span>
+      <span>
+        <kbd>Enter</kbd> {action}
+      </span>
+      <span>
+        <kbd>Esc</kbd> Close
+      </span>
+    </div>
+  );
 }
 
 /** Rows of `candidates` that match `query`, carrying their score. */
@@ -90,7 +124,7 @@ export function CommandPalette({
   }, [cwd]);
 
   const commandRows = scored(
-    items.map((item, position) => ({ key: `item-${position}`, label: item.label, hint: item.hint, activate: item.run, theme: item.theme })),
+    items.map((item, position) => ({ ...item, key: `item-${position}` })),
     query,
   );
   const fileRows =
@@ -100,8 +134,9 @@ export function CommandPalette({
           listing.files.map((rel) => ({
             key: `file-${rel}`,
             label: rel,
-            hint: "File",
-            activate: () => onOpenFile(rel, listing.cwd),
+            group: "Files",
+            icon: "file" as const,
+            run: () => onOpenFile(rel, listing.cwd),
           })),
           query,
         );
@@ -144,7 +179,7 @@ export function CommandPalette({
 
   const activate = (row: Row) => {
     close();
-    row.activate();
+    row.run();
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -173,8 +208,9 @@ export function CommandPalette({
     >
       <div className="palette-panel" role="dialog" aria-modal="true">
         <input
-          className="menu-input"
+          className="palette-input"
           autoFocus
+          placeholder="Search tabs, commands, files and themes"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -183,19 +219,28 @@ export function CommandPalette({
           onKeyDown={onKeyDown}
         />
         <div className="palette-list">
+          {rows.length === 0 && <div className="palette-empty">Nothing matches “{query}”</div>}
           {rows.map((row, position) => (
-            <button
-              key={row.key}
-              ref={position === current ? selectedRef : undefined}
-              type="button"
-              className={position === current ? "mi palette-item selected" : "mi palette-item"}
-              onClick={() => activate(row)}
-            >
-              <span className="palette-label">{row.label}</span>
-              <span className="palette-hint">{row.hint}</span>
-            </button>
+            <Fragment key={row.key}>
+              {query === "" && (position === 0 || row.group !== rows[position - 1].group) && <div className="palette-group">{row.group}</div>}
+              <button
+                ref={position === current ? selectedRef : undefined}
+                type="button"
+                className={position === current ? "palette-item selected" : "palette-item"}
+                onClick={() => activate(row)}
+              >
+                {row.theme === undefined ? <Icon name={row.icon} /> : <ThemeDot id={row.theme} />}
+                <span className="palette-text">
+                  <span className="palette-label">{row.label}</span>
+                  {row.detail !== undefined && <span className="palette-detail">{row.detail}</span>}
+                </span>
+                {row.keys !== undefined && <Keys keys={row.keys} />}
+                {row.keys === undefined && <span className="palette-hint">{row.note ?? (query === "" ? "" : row.group)}</span>}
+              </button>
+            </Fragment>
           ))}
         </div>
+        <PaletteFooter action="Open" />
       </div>
     </div>
   );

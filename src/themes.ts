@@ -10,7 +10,8 @@ export type ThemeId =
   | "catppuccin-latte"
   | "tokyo-night"
   | "gruvbox-dark"
-  | "nord";
+  | "nord"
+  | "warp-dark";
 
 /** App chrome colors, applied as CSS custom properties of the same name. */
 export type UiTokens = {
@@ -333,6 +334,47 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#D57780",
       warning: "#EBCB8B",
       success: "#A3BE8C",
+    },
+  },
+  {
+    id: "warp-dark",
+    label: "Warp Dark",
+    scheme: "dark",
+    terminal: {
+      foreground: "#F1F1F1",
+      background: "#000000",
+      cursor: "#FF8FFD",
+      cursorAccent: "#000000",
+      selectionBackground: "#3A3A44",
+      black: "#616161",
+      red: "#FF8272",
+      green: "#B4FA72",
+      yellow: "#FEFDC2",
+      blue: "#A5D5FE",
+      magenta: "#FF8FFD",
+      cyan: "#D0D1FE",
+      white: "#F1F1F1",
+      brightBlack: "#8E8E8E",
+      brightRed: "#FFC4BD",
+      brightGreen: "#D6FCB9",
+      brightYellow: "#FEFDD5",
+      brightBlue: "#C1E3FE",
+      brightMagenta: "#FFB1FE",
+      brightCyan: "#E5E6FE",
+      brightWhite: "#FEFFFF",
+    },
+    ui: {
+      bg: "#000000",
+      deep: "#0B0B0C",
+      surface: "#19191B",
+      hover: "#1D1D20",
+      border: "#2F2F34",
+      text: "#F1F1F1",
+      muted: "#9A9AA2",
+      accent: "#FF8FFD",
+      danger: "#FF8272",
+      warning: "#FFD479",
+      success: "#B4FA72",
     },
   },
 ];

@@ -5,6 +5,7 @@ use tauri::{Emitter, Manager, State, WindowEvent};
 mod agent;
 mod applog;
 mod claude;
+mod git;
 mod notify;
 mod paths;
 mod persist;
@@ -183,6 +184,7 @@ pub fn run() {
             applog::app_ready,
             close_guard_arm,
             notify::notify,
+            git::git_changes,
             copy_text
         ]))
         .build(tauri::generate_context!())

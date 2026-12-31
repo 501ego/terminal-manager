@@ -72,6 +72,9 @@ export const NOTICE_MS = 3000;
 /** How long the size of a pane stays shown after its last change. */
 const SIZE_MS = 700;
 const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker, .close-dialog";
+/** Ctrl+_, the undo of Claude Code. Its Ctrl+Z leaves it stopped behind the shell, which looks like a crash. */
+const CLAUDE_UNDO = "\x1f";
+
 /** What the window can ask of the terminal of a tab. */
 export interface PaneActions {
   /** Goes to the command before (-1) or after (+1) the one shown. */
@@ -366,8 +369,14 @@ function handleShortcut(
   onClosePane: () => void,
   onJump: (step: -1 | 1) => void,
   onCopyOutput: () => void,
+  inClaude: boolean,
 ): boolean {
   if (event.key === "F2") {
+    return false;
+  }
+  if (inClaude && isPlainCtrl(event, "z")) {
+    event.preventDefault();
+    if (event.type === "keydown") writeInput(id, CLAUDE_UNDO);
     return false;
   }
   if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey) {
@@ -527,6 +536,7 @@ export function TerminalPane({
 
   const onSplitRef = useRef(onSplit);
   const onProgressRef = useRef(onProgress);
+  const claudeActiveRef = useRef(claudeActive);
   const onDismissClaudeRef = useRef(onDismissClaude);
   const onStartCommandDoneRef = useRef(onStartCommandDone);
   const onClosePaneRef = useRef(onClosePane);
@@ -581,6 +591,7 @@ export function TerminalPane({
   onBranchRef.current = onBranch;
   onSplitRef.current = onSplit;
   onProgressRef.current = onProgress;
+  claudeActiveRef.current = claudeActive;
   onDismissClaudeRef.current = onDismissClaude;
   onStartCommandDoneRef.current = onStartCommandDone;
   onClosePaneRef.current = onClosePane;
@@ -1377,6 +1388,7 @@ export function TerminalPane({
             () => onClosePaneRef.current(),
             blocks.jump,
             copyOutput,
+            claudeActiveRef.current,
           );
         });
         listeners.push(

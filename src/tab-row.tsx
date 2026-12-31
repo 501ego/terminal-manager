@@ -1,5 +1,7 @@
 import { useRef, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent } from "react";
 import { ProgressBar } from "./progress-bar";
+import { Icon } from "./icons";
+import { Spark } from "./spark";
 import { SignalMark } from "./signal-mark";
 import { displayTitle, tabSignal, type Action, type Tab } from "./tab-state";
 
@@ -71,16 +73,15 @@ export function TabRow({
   const icon = number !== null ? (
     <span className="tab-icon number">{number}</span>
   ) : (
-    <span className="tab-icon">
-      <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-        <path d={tab.doc === undefined ? "M2 3 4.5 5.5 2 8M6 8.5h3" : "M2.5 1h4L9 3.5V10h-6.5zM6.5 1v2.5H9"} />
-      </svg>
+    <span className="tab-icon" title={signal.kind === "working" ? signal.title : undefined}>
+      {tab.claudeActive === true ? <Spark working={signal.kind === "working"} /> : <Icon name={tab.doc === undefined ? "terminal" : "file"} size={14} />}
     </span>
   );
-  const className = ["tab-row", active && "active", tab.attention === true && `attention ${signal.kind}`, selected && "selected", held && "held"]
+  const className = ["tab-row", active && "active", tab.attention === true && `attention ${signal.kind}`, selected && "selected", signal.kind === "working" && "working", held && "held"]
     .filter(Boolean)
     .join(" ");
-  const status = <SignalMark signal={signal} />;
+  // While Claude works, its star in the icon says so.
+  const status = signal.kind !== "working" && <SignalMark signal={signal} />;
   const splitMark = grouped && (
     <span className="tab-split" title="In split view">
       <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.2">

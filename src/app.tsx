@@ -32,6 +32,7 @@ import { Sidebar } from "./sidebar";
 import type { PaneDrop } from "./sidebar-drag";
 import { TabMenu } from "./tab-menu";
 import { ProgressBar } from "./progress-bar";
+import { abbreviateHome, useHome } from "./home-path";
 import { describeError, logFailure, logLine, NOTICE_MS, paneActions, saveAllScrollback, TerminalPane } from "./terminal-view";
 import { MarkdownView } from "./markdown-view";
 import { saveTextFile, TextView } from "./text-view";
@@ -75,6 +76,7 @@ interface ClaudeHookEvent {
   kind: ClaudeEventKind;
   session: string | null;
   background: number;
+  agents: number | null;
   transcript: string | null;
   ts: number;
 }
@@ -178,6 +180,7 @@ async function quarantineState(): Promise<boolean> {
  */
 export function App() {
   const [state, dispatch] = useReducer(reducer, initialState);
+  const home = useHome();
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profilesError, setProfilesError] = useState<string | null>(null);
   const [sidebarWidth, setSidebarWidth] = useState(248);
@@ -418,16 +421,17 @@ export function App() {
         .then((events) => {
           for (const event of events) {
             const { tab: id, session, background, transcript, ts } = event;
+            const agents = event.agents ?? background;
             // A question answered before this poll read it: Claude goes on with its turn, as after a prompt.
             const answered = event.kind === "notify" && ts < (answeredAt.current.get(id) ?? 0);
             const kind = answered ? "prompt" : event.kind;
             const known = snapshot.current.state.tabs.find((tab) => tab.id === id);
             debugLog(
               "claude",
-              `event tab=${id} kind=${event.kind} answered=${answered} session=${session?.slice(0, 8) ?? "-"} bg=${background} current=${known?.claudeSession?.slice(0, 8) ?? "-"} active=${known?.claudeActive === true} foreign=${known === undefined ? "unknown-tab" : isForeignSession(known, session)} age_ms=${Date.now() - ts}`,
+              `event tab=${id} kind=${event.kind} answered=${answered} session=${session?.slice(0, 8) ?? "-"} bg=${background} agents=${agents} current=${known?.claudeSession?.slice(0, 8) ?? "-"} active=${known?.claudeActive === true} foreign=${known === undefined ? "unknown-tab" : isForeignSession(known, session)} age_ms=${Date.now() - ts}`,
             );
-            dispatch({ type: "claudeEvent", id, kind, session, background, transcript, at: ts });
-            if ((kind === "stop" && background === 0) || kind === "failure") stopped.add(id);
+            dispatch({ type: "claudeEvent", id, kind, session, background, agents, transcript, at: ts });
+            if ((kind === "stop" && agents === 0) || kind === "failure") stopped.add(id);
             else stopped.delete(id);
             if (kind === "notify") {
               flashTaskbar();
@@ -715,37 +719,41 @@ export function App() {
   const paletteItems = (): PaletteItem[] => {
     const tabItems = sortedTabs.map((tab) => ({
       label: displayTitle(tab),
-      hint: "Tab",
+      group: "Tabs",
+      icon: tab.doc !== undefined ? ("file" as const) : tab.claudeActive === true ? ("claude" as const) : ("terminal" as const),
+      detail: tab.doc ?? ([tab.cwd === null ? null : abbreviateHome(tab.cwd, home), tab.branch].filter(Boolean).join(" · ") || undefined),
+      note: tab.id === activeId ? "current" : undefined,
       run: () => dispatch({ type: "activate", id: tab.id }),
     }));
     const paneItems: PaletteItem[] = [];
     if (activeId !== null) {
       if (canSplit(state, activeId)) {
         paneItems.push(
-          { label: "Split right", hint: "Pane", run: () => dispatch({ type: "split", id: activeId, dir: "row" }) },
-          { label: "Split down", hint: "Pane", run: () => dispatch({ type: "split", id: activeId, dir: "column" }) },
+          { label: "Split right", group: "This tab", icon: "splitRight", keys: "Alt+Shift+→", run: () => dispatch({ type: "split", id: activeId, dir: "row" }) },
+          { label: "Split down", group: "This tab", icon: "splitDown", keys: "Alt+Shift+↓", run: () => dispatch({ type: "split", id: activeId, dir: "column" }) },
         );
       }
       if (shownGroup !== undefined) {
         paneItems.push(
           {
             label: activeMaximized ? "Back to split view" : "Maximize pane",
-            hint: "Pane",
+            group: "This tab",
+            icon: "maximize",
             run: () => dispatch({ type: "maximize", id: activeId }),
           },
-          { label: "Remove from split view", hint: "Pane", run: () => dispatch({ type: "undock", id: activeId }) },
+          { label: "Remove from split view", group: "This tab", icon: "undock", run: () => dispatch({ type: "undock", id: activeId }) },
         );
       }
       const pane = paneActions.get(activeId);
       if (pane !== undefined) {
         paneItems.push(
-          { label: "Copy output of last command", hint: "Ctrl+Shift+O", run: pane.copyOutput },
-          { label: "Go to previous command", hint: "Ctrl+Shift+PageUp", run: () => pane.jump(-1) },
+          { label: "Copy output of last command", group: "This tab", icon: "copy", keys: "Ctrl+Shift+O", run: pane.copyOutput },
+          { label: "Go to previous command", group: "This tab", icon: "up", keys: "Ctrl+Shift+PgUp", run: () => pane.jump(-1) },
         );
       }
       paneItems.push(
-        { label: "Close tab", hint: "Tab", run: () => guardedDispatch({ type: "close", id: activeId }) },
-        { label: "Rename tab", hint: "Tab", run: () => dispatch({ type: "renameStart", id: activeId }) },
+        { label: "Close tab", group: "This tab", icon: "close", keys: "Ctrl+Shift+W", run: () => guardedDispatch({ type: "close", id: activeId }) },
+        { label: "Rename tab", group: "This tab", icon: "pencil", keys: "F2", run: () => dispatch({ type: "renameStart", id: activeId }) },
       );
     }
     return [
@@ -753,18 +761,20 @@ export function App() {
       ...paneItems,
       ...claudeItems(),
       ...(state.closed?.length
-        ? [{ label: `Reopen closed tab: ${displayTitle(state.closed[state.closed.length - 1].tab)}`, hint: "Ctrl+Shift+T", run: () => dispatch({ type: "reopen" }) }]
+        ? [{ label: `Reopen closed tab: ${displayTitle(state.closed[state.closed.length - 1].tab)}`, group: "App", icon: "reopen" as const, keys: "Ctrl+Shift+T", run: () => dispatch({ type: "reopen" }) }]
         : []),
-      { label: "Settings", hint: "App", run: () => setSettingsOpen(true) },
-      { label: "Session history", hint: "Ctrl+Shift+H", run: () => setHistoryScope(historyScopeOf(activeTab)) },
+      { label: "Settings", group: "App", icon: "gear", keys: "Ctrl+,", run: () => setSettingsOpen(true) },
+      { label: "Session history", group: "App", icon: "history", keys: "Ctrl+Shift+H", run: () => setHistoryScope(historyScopeOf(activeTab)) },
       ...profiles.map(([profile, label]) => ({
         label: `New tab: ${label}`,
-        hint: "Profile",
+        group: "App",
+        icon: "plus" as const,
         run: () => addTab(profile, label),
       })),
       ...THEMES.map((theme) => ({
         label: `Theme: ${theme.label}`,
-        hint: "Theme",
+        group: "Themes",
+        icon: "palette" as const,
         theme: theme.id,
         run: () => changeSettings({ ...settings, [ownSettings === settings ? "theme" : "lightTheme"]: theme.id }),
       })),
@@ -804,10 +814,12 @@ export function App() {
       tab.claudeSession !== null && tab.claudeActive !== true ? [{ id: tab.claudeSession, title: tab.claudeTitle ?? null, at: 0 }] : [];
     const resumeItems = [...current, ...tab.claudeHistory].map((record) => ({
       label: `Resume Claude: ${record.title ?? record.id.slice(0, 8)}`,
-      hint: record.at > 0 ? ago(record.at, now) : "Claude",
+      group: "Claude",
+      icon: "claude" as const,
+      note: record.at > 0 ? ago(record.at, now) : undefined,
       run: () => resumeInTab(tab, record.id),
     }));
-    const worktree = tab.cwd === null ? [] : [{ label: "New Claude tab in worktree…", hint: "Claude", run: () => setWorktreeFor(tab) }];
+    const worktree = tab.cwd === null ? [] : [{ label: "New Claude tab in worktree…", group: "Claude", icon: "branch" as const, run: () => setWorktreeFor(tab) }];
     return [...resumeItems, ...worktree];
   };
   const openPaletteFile = (rel: string, listedCwd: string) => {
@@ -1087,6 +1099,7 @@ export function App() {
                   branch: activeTab.branch,
                   lastExit: activeTab.lastExit,
                   lastDurationMs: activeTab.lastDurationMs,
+                  claudeBusy: activeTab.claudeBusy === true,
                 }
           }
           profiles={profiles}

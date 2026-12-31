@@ -73,6 +73,9 @@ pub struct ClaudeEvent {
     source: Option<String>,
     notification: Option<String>,
     background: u32,
+    /// How many of the `background` tasks are Claude's own work; `None` from a script older than version 7.
+    #[serde(default)]
+    agents: Option<u32>,
     transcript: Option<String>,
     ts: u64,
 }

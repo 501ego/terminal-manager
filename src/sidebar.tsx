@@ -2,6 +2,8 @@ import { Fragment, useRef, useState, type CSSProperties, type Dispatch, type Key
 import { createPortal } from "react-dom";
 import { displayTitle, groupOf, sectionSignal, tabSignal, type Action, type Profile, type Section, type State, type Tab, type TabSignal } from "./tab-state";
 import { SignalMark } from "./signal-mark";
+import { Spark } from "./spark";
+import { Icon } from "./icons";
 import { TabRow } from "./tab-row";
 import { useSidebarDrag, type PaneDrop } from "./sidebar-drag";
 import { TabMenu } from "./tab-menu";
@@ -152,8 +154,8 @@ function SidebarStrip({
           title={displayTitle(tab)}
           onClick={() => dispatch({ type: "activate", id: tab.id })}
         >
-          {TERMINAL_ICON}
-          {signal.kind !== "running" && signal.kind !== "idle" && (
+          {tab.claudeActive === true ? <Spark working={signal.kind === "working"} /> : TERMINAL_ICON}
+          {signal.kind !== "running" && signal.kind !== "idle" && signal.kind !== "working" && (
             <span className={classes("strip-badge", signal.kind, tab.attention === true && "attention")} title={signal.title} />
           )}
         </button>
@@ -181,7 +183,7 @@ function SidebarStrip({
           {PLUS_ICON}
         </button>
         <button type="button" className="ib ib-24" aria-label="Settings" title="Settings (Ctrl+,)" onClick={onOpenSettings}>
-          ⚙
+          <Icon name="gear" />
         </button>
       </div>
       <div className="divider strip-divider" />
@@ -397,7 +399,7 @@ export function Sidebar({
           title="Session history (Ctrl+Shift+H)"
           onClick={onOpenHistory}
         >
-          ↺
+          <Icon name="history" />
         </button>
         <button
           type="button"
@@ -431,7 +433,7 @@ export function Sidebar({
           ▾
         </button>
         <button type="button" className="ib ib-24" aria-label="Settings" title="Settings (Ctrl+,)" onClick={onOpenSettings}>
-          ⚙
+          <Icon name="gear" />
         </button>
       </div>
       {profilePicker}

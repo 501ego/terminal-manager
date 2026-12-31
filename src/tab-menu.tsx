@@ -1,8 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
 import { canGrow, canSplit, groupOf, SWATCHES, type Action, type State, type Tab } from "./tab-state";
 import { leaves } from "./pane-layout";
+import { Icon, Keys, type IconName } from "./icons";
 
 const VIEWPORT_MARGIN = 8;
+
+function Item({ icon, label, keys, danger, onClick }: Readonly<{ icon: IconName; label: string; keys?: string; danger?: boolean; onClick: () => void }>) {
+  return (
+    <button type="button" className={danger === true ? "mi danger" : "mi"} onClick={onClick}>
+      <Icon name={icon} />
+      <span className="mi-label">{label}</span>
+      {keys !== undefined && <Keys keys={keys} />}
+    </button>
+  );
+}
 
 /**
  * Options panel of one tab: name, color, duplicate (shell tabs only), split, split view docking, maximize and removal, and tab close
@@ -70,20 +81,7 @@ export function TabMenu({
 
   return (
     <div ref={panelRef} className="tab-menu" style={{ top: shownTop, left }}>
-      <label className="menu-label" htmlFor="tab-menu-name">
-        Tab name
-      </label>
-      <input
-        id="tab-menu-name"
-        className="menu-input"
-        style={{ border: `1px solid ${tab.color}99` }}
-        defaultValue={tab.title}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") dispatch({ type: "rename", id: tab.id, title: event.currentTarget.value });
-        }}
-      />
-      <span className="menu-label">Color</span>
-      <div style={{ display: "flex", justifyContent: "space-between" }}>
+      <div className="swatches" role="group" aria-label="Color">
         {SWATCHES.map((swatch) => (
           <button
             key={swatch.hex}
@@ -93,59 +91,51 @@ export function TabMenu({
             title={swatch.name}
             style={{
               background: swatch.hex,
-              boxShadow: swatch.hex === tab.color ? `0 0 0 2px #323842, 0 0 0 4px ${swatch.hex}` : undefined,
+              boxShadow: swatch.hex === tab.color ? `0 0 0 2px var(--surface), 0 0 0 4px ${swatch.hex}` : undefined,
             }}
             onClick={() => dispatch({ type: "recolor", id: tab.id, color: swatch.hex })}
           />
         ))}
       </div>
       <div className="divider" />
-      {tab.doc === undefined && (
-        <button type="button" className="mi" onClick={() => run({ type: "duplicate", id: tab.id })}>
-          Duplicate tab
-        </button>
-      )}
-      {splitAllowed && (
-        <>
-          <button type="button" className="mi" onClick={() => run({ type: "split", id: tab.id, dir: "row" })}>
-            Split right
-          </button>
-          <button type="button" className="mi" onClick={() => run({ type: "split", id: tab.id, dir: "column" })}>
-            Split down
-          </button>
-        </>
-      )}
-      {dockTarget !== null && (
-        <button type="button" className="mi" onClick={() => run({ type: "dock", id: tab.id, targetId: dockTarget, side: "right" })}>
-          Open in split view
-        </button>
-      )}
-      {group !== undefined && (
-        <>
-          <button type="button" className="mi" onClick={() => run({ type: "maximize", id: tab.id })}>
-            {group.maximized === tab.id && state.activeId === tab.id ? "Back to split view" : "Maximize pane"}
-          </button>
-          <button type="button" className="mi" onClick={() => run({ type: "undock", id: tab.id })}>
-            Remove from split view
-          </button>
-        </>
-      )}
+      <div className="mi-group">
+        <Item icon="pencil" label="Rename" keys="F2" onClick={() => run({ type: "renameStart", id: tab.id })} />
+        {tab.doc === undefined && <Item icon="duplicate" label="Duplicate" onClick={() => run({ type: "duplicate", id: tab.id })} />}
+        {splitAllowed && (
+          <>
+            <Item icon="splitRight" label="Split right" keys="Alt+Shift+→" onClick={() => run({ type: "split", id: tab.id, dir: "row" })} />
+            <Item icon="splitDown" label="Split down" keys="Alt+Shift+↓" onClick={() => run({ type: "split", id: tab.id, dir: "column" })} />
+          </>
+        )}
+        {dockTarget !== null && (
+          <Item icon="splitRight" label="Open beside this tab" onClick={() => run({ type: "dock", id: tab.id, targetId: dockTarget, side: "right" })} />
+        )}
+        {group !== undefined && (
+          <>
+            <Item
+              icon="maximize"
+              label={group.maximized === tab.id && state.activeId === tab.id ? "Back to split view" : "Maximize pane"}
+              onClick={() => run({ type: "maximize", id: tab.id })}
+            />
+            <Item icon="undock" label="Remove from split view" onClick={() => run({ type: "undock", id: tab.id })} />
+          </>
+        )}
+      </div>
       <div className="divider" />
-      <button type="button" className="mi danger" onClick={closeTab}>
-        Close tab
-      </button>
-      {selectedCount !== undefined && onCloseSelected !== undefined && (
-        <button
-          type="button"
-          className="mi danger"
-          onClick={() => {
-            onCloseSelected();
-            onClose();
-          }}
-        >
-          Close {selectedCount} selected tabs
-        </button>
-      )}
+      <div className="mi-group">
+        <Item icon="close" label="Close tab" keys="Ctrl+Shift+W" danger onClick={closeTab} />
+        {selectedCount !== undefined && onCloseSelected !== undefined && (
+          <Item
+            icon="close"
+            label={`Close ${selectedCount} selected tabs`}
+            danger
+            onClick={() => {
+              onCloseSelected();
+              onClose();
+            }}
+          />
+        )}
+      </div>
     </div>
   );
 }

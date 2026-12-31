@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { debugLog } from "./debug-log";
 import { ago, filterSessions, type ClaudeSession, type HistoryChip, type HistoryScope } from "./session-history";
 import { abbreviateHome } from "./home-path";
+import { PaletteFooter } from "./command-palette";
+import { Icon } from "./icons";
 import { logFailure } from "./terminal-view";
 
 const MAX_ROWS = 50;
@@ -125,9 +127,9 @@ export function HistoryDialog({
     >
       <div className="palette-panel" role="dialog" aria-modal="true" aria-label="Session history">
         <input
-          className="menu-input"
+          className="palette-input"
           autoFocus
-          placeholder="Search sessions"
+          placeholder="Search Claude sessions"
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -136,7 +138,7 @@ export function HistoryDialog({
           onKeyDown={onKeyDown}
         />
         {scope === "tab" && folder !== null && (
-          <div className="mi history-status" title={folder}>
+          <div className="palette-empty" title={folder}>
             Sessions in {abbreviateHome(folder, home)}
           </div>
         )}
@@ -160,42 +162,41 @@ export function HistoryDialog({
           </div>
         )}
         <div className="palette-list">
-          {sessions === null && <div className="mi history-status">Loading sessions...</div>}
+          {sessions === null && <div className="palette-empty">Loading sessions...</div>}
           {rows.map((session, position) => (
             <button
               key={session.id}
               ref={position === current ? selectedRef : undefined}
               type="button"
-              className={position === current ? "mi palette-item history-row selected" : "mi palette-item history-row"}
+              className={position === current ? "palette-item selected" : "palette-item"}
               disabled={session.id === running}
               onClick={() => resume(session)}
             >
-              <span className="tab-icon">
-                <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M2 3 4.5 5.5 2 8M6 8.5h3" />
-                </svg>
+              <Icon name="claude" />
+              <span className="palette-text">
+                <span className="palette-label">{displayedTitle(session)}</span>
+                {session.cwd !== null && (
+                  <span
+                    className={session.missing ? "palette-detail missing" : "palette-detail"}
+                    title={session.missing ? `${session.cwd}\nFolder not found` : session.cwd}
+                  >
+                    {abbreviateHome(session.cwd, home)}
+                  </span>
+                )}
               </span>
-              <span className="palette-label history-title">{displayedTitle(session)}</span>
               {session.profile !== null && (
                 <span className="history-profile" title={`Claude profile ${session.profile}`}>
                   {session.profile}
-                </span>
-              )}
-              {session.cwd !== null && (
-                <span
-                  className={session.missing ? "history-folder missing" : "history-folder"}
-                  title={session.missing ? `${session.cwd}\nFolder not found` : session.cwd}
-                >
-                  {abbreviateHome(session.cwd, home)}
                 </span>
               )}
               <span className="palette-hint">{session.id === running ? "running here" : ago(session.modified, now)}</span>
             </button>
           ))}
           {matches.length > rows.length && (
-            <div className="mi history-status">{matches.length - rows.length} more, type to narrow</div>
+            <div className="palette-empty">{matches.length - rows.length} more, type to narrow</div>
           )}
         </div>
+        <PaletteFooter action="Resume" />
       </div>
     </div>
   );

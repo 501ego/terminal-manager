@@ -1,3 +1,4 @@
+import { Spark } from "./spark";
 import type { TabSignal } from "./tab-state";
 
 const SHAPES: Partial<Record<TabSignal["kind"], string>> = {
@@ -7,6 +8,13 @@ const SHAPES: Partial<Record<TabSignal["kind"], string>> = {
 
 /** The sign of a tab: a question that waits and a finished turn have their own shape, not only a color. */
 export function SignalMark({ signal }: Readonly<{ signal: TabSignal }>) {
+  if (signal.kind === "working") {
+    return (
+      <span className="signal-spark" title={signal.title}>
+        <Spark working />
+      </span>
+    );
+  }
   const shape = SHAPES[signal.kind];
   if (shape === undefined) return <span className={`dot ${signal.kind}`} title={signal.title} />;
   return (

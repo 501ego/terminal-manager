@@ -142,6 +142,11 @@ pub(crate) fn url_opener(url: &str) -> Command {
     command
 }
 
+/// Only Windows opens a console for a command line program.
+pub(crate) fn hide_console(command: &mut Command) -> &mut Command {
+    command
+}
+
 /// Spawns `command` in its own process group, so it outlives the app; a thread waits for it, which keeps it from
 /// staying as a zombie, and logs when it fails.
 pub(crate) fn spawn_detached(command: &mut Command) -> io::Result<()> {

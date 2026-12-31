@@ -1,4 +1,4 @@
-// tm-hook-version: 6
+// tm-hook-version: 7
 // Claude Code hook installed by Terminal Manager. Runs for SessionStart, UserPromptSubmit, Stop, StopFailure,
 // Interrupt, SessionEnd and Notification. Outside a Terminal Manager tab (no TM_TAB in the environment) it exits at
 // once; inside one it drops a small JSON file per event in the folder the tab names in TM_EVENTS (the
@@ -23,6 +23,9 @@ const KINDS = {
 };
 // Notifications that mean Claude waits for the user; idle reminders are left out on purpose.
 const WAITING = new Set(["permission_prompt", "elicitation_dialog", "agent_needs_input"]);
+
+// Background tasks that only run on their own: Claude's work is over while they do, unlike with a subagent.
+const PROCESSES = new Set(["shell", "monitor"]);
 
 function eventsDir() {
   const named = process.env.TM_EVENTS;
@@ -49,13 +52,15 @@ async function main() {
   const kind = KINDS[input.hook_event_name];
   if (kind === undefined) return;
   if (kind === "notify" && !WAITING.has(input.notification_type)) return;
+  const tasks = Array.isArray(input.background_tasks) ? input.background_tasks : [];
   const event = {
     tab,
     kind,
     session: typeof input.session_id === "string" ? input.session_id : null,
     source: typeof input.source === "string" ? input.source : null,
     notification: typeof input.notification_type === "string" ? input.notification_type : null,
-    background: Array.isArray(input.background_tasks) ? input.background_tasks.length : 0,
+    background: tasks.length,
+    agents: tasks.filter((task) => !PROCESSES.has(task?.type)).length,
     transcript: typeof input.transcript_path === "string" ? input.transcript_path : null,
     ts: Date.now(),
   };
