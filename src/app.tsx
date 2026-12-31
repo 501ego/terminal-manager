@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -50,6 +50,7 @@ import { DEFAULT_SETTINGS, parseSettings, resolveProfile, zoomed, type Settings 
 import { windowShortcut, type WindowShortcut } from "./shortcuts";
 import { applyUiTheme, type Theme } from "./themes";
 import { allThemes, themeOf, withTheme } from "./custom-themes";
+import { dimStyles } from "./dim-text";
 import { CommandPalette } from "./command-palette";
 import { HistoryDialog } from "./history-dialog";
 import { StatusBar } from "./status-bar";
@@ -185,7 +186,7 @@ export function App() {
   /** The settings as they apply now, with the theme of the system's mode. */
   const ownSettings = settings.followSystem && !systemDark ? { ...settings, theme: settings.lightTheme } : settings;
   const [triedTheme, setTriedTheme] = useState<Theme | null>(null);
-  const shownSettings = triedTheme === null ? ownSettings : { ...ownSettings, theme: triedTheme.id };
+  const shownSettings = triedTheme === null ? ownSettings : { ...ownSettings, theme: triedTheme.id, customThemes: [triedTheme, ...ownSettings.customThemes] };
   const shownTheme = themeOf(shownSettings);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -471,6 +472,7 @@ export function App() {
   useEffect(() => {
     applyUiTheme(shownTheme);
   }, [shownTheme]);
+  const dimRules = useMemo(() => dimStyles(shownTheme, settings.minContrast), [shownTheme, settings.minContrast]);
 
   useEffect(() => {
     // A drop nothing handled (e.g. a link dragged onto the status bar) must never navigate the webview.
@@ -708,6 +710,7 @@ export function App() {
 
   return (
     <div className="app" style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}>
+      <style>{dimRules}</style>
       <Sidebar
         state={state}
         profiles={profiles}
@@ -1028,6 +1031,7 @@ export function App() {
           shownTheme={shownTheme}
           profiles={profiles}
           onChange={changeSettings}
+          onTry={setTriedTheme}
           onClose={() => setSettingsOpen(false)}
         />
       )}

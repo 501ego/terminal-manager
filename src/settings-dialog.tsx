@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { CloseDialog } from "./close-dialog";
 import { allThemes, isCustom, newTheme, withOwnScheme, withSavedTheme, withTheme, withValidThemes, withoutTheme } from "./custom-themes";
 import { useFocusBack } from "./focus-back";
@@ -10,7 +10,7 @@ import { Card, Choice, RowText, Segments, Switch } from "./settings-controls";
 import { ThemeEditor } from "./theme-editor";
 import { ThemeGallery } from "./theme-gallery";
 import { sameTheme } from "./theme-maker";
-import type { Theme } from "./themes";
+import { uiVariables, type Theme } from "./themes";
 
 const CHIP_LABELS: Record<ChipName, string> = { user: "User", python: "Python", node: "Node.js", folder: "Folder", git: "Git" };
 
@@ -84,18 +84,27 @@ const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string]
 
 /**
  * Modal editing `settings` live, in pages: every control reports the next settings through `onChange`; the close button,
- * Esc and a click outside call `onClose`. A new theme starts from `shownTheme`, the one on screen.
+ * Esc and a click outside call `onClose`. A new theme starts from `shownTheme`, the one on screen. A theme being changed
+ * moves the dialog to a side, to leave the app in view, and goes to `onTry` for the app to show it.
  */
 export function SettingsDialog({
   settings,
   shownTheme,
   profiles,
   onChange,
+  onTry,
   onClose,
-}: Readonly<{ settings: Settings; shownTheme: Theme; profiles: Profile[]; onChange: (next: Settings) => void; onClose: () => void }>) {
+}: Readonly<{ settings: Settings; shownTheme: Theme; profiles: Profile[]; onChange: (next: Settings) => void; onTry: (theme: Theme | null) => void; onClose: () => void }>) {
   const [page, setPage] = useState(PAGES[0].id);
-  // The theme being made or changed, as it was at the start, and the one it was made from; null while there is none.
-  const [draft, setDraft] = useState<{ theme: Theme; start: Theme; from: Theme } | null>(null);
+  // The theme being made or changed, as it was at the start, the one it was made from, and the one its editor is painted
+  // with, which could not be used in colors that do not read; null while there is none.
+  const [draft, setDraft] = useState<{ theme: Theme; start: Theme; from: Theme; paint: Theme } | null>(null);
+  const tried = draft?.theme;
+  useEffect(() => {
+    if (tried === undefined) return;
+    onTry(withOwnScheme(tried));
+    return () => onTry(null);
+  }, [tried, onTry]);
   // What waits for the user to give up the changes to a theme.
   const [leaving, setLeaving] = useState<(() => void) | null>(null);
   const [deleting, setDeleting] = useState<Theme | null>(null);
@@ -129,11 +138,17 @@ export function SettingsDialog({
   /** Opens a theme of the user, or a new one with the colors of a theme of the app. */
   const edit = (from: Theme, asNew = !isCustom(from)): void => {
     const theme = asNew ? newTheme(from, allThemes(settings)) : from;
-    setDraft({ theme, start: theme, from });
+    setDraft({ theme, start: theme, from, paint: shownTheme });
+  };
+  /** Saves the theme and uses it; its editor stays open, now in its colors. */
+  const apply = (): void => {
+    if (draft === null) return;
+    const theme = withOwnScheme({ ...draft.theme, label: draft.theme.label.trim() });
+    onChange(withSavedTheme(settings, theme));
+    setDraft({ ...draft, theme, start: theme, paint: theme });
   };
   const save = (): void => {
-    if (draft === null) return;
-    onChange(withSavedTheme(settings, withOwnScheme({ ...draft.theme, label: draft.theme.label.trim() })));
+    apply();
     setDraft(null);
   };
   const set =
@@ -172,7 +187,7 @@ export function SettingsDialog({
             label="Minimum contrast"
             help="Shifts the color of a text too close to its background"
             value={settings.minContrast}
-            options={[[1, "Off"], [3, "Medium"], [4.5, "High"]]}
+            options={[[1, "Off"], [4.5, "Normal"], [7, "High"]]}
             onChange={set("minContrast")}
           />
         </Card>
@@ -261,21 +276,30 @@ export function SettingsDialog({
 
   return (
     <div
-      className="close-dialog"
+      className={draft !== null ? "close-dialog clear side" : page === "appearance" ? "close-dialog clear" : "close-dialog"}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) leave(onClose);
+        if (event.target === event.currentTarget && draft === null) onClose();
       }}
     >
-      <div ref={panelRef} className={draft === null ? "settings-panel" : "settings-panel wide"} role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1} onKeyDown={onKeyDown}>
-        <nav>
+      <div
+        ref={panelRef}
+        className="settings-panel"
+        style={draft === null ? undefined : ({ ...uiVariables(draft.paint.ui), colorScheme: draft.paint.scheme } as CSSProperties)}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Settings"
+        tabIndex={-1}
+        onKeyDown={onKeyDown}
+      >
+        {draft === null && (<nav>
           <h2>Settings</h2>
           {PAGES.map(({ id, label, icon }, position) => (
-            <button key={id} type="button" autoFocus={position === 0} aria-current={id === page ? "page" : undefined} onClick={() => leave(() => setPage(id))}>
+            <button key={id} type="button" autoFocus={position === 0} aria-current={id === page ? "page" : undefined} onClick={() => setPage(id)}>
               <Icon name={icon} />
               {label}
             </button>
           ))}
-        </nav>
+        </nav>)}
         <main key={draft === null ? page : "theme"}>
           <header>
             <h2>{draft === null ? PAGES.find(({ id }) => id === page)?.label : settings.customThemes.some(({ id }) => id === draft.theme.id) ? "Edit theme" : "New theme"}</h2>
@@ -286,7 +310,7 @@ export function SettingsDialog({
           {draft === null ? (
             <div className="set-page">{pages[page]}</div>
           ) : (
-            <ThemeEditor theme={draft.theme} from={draft.from} themes={allThemes(settings)} onChange={(theme) => setDraft((open) => open && { ...open, theme })} onSave={save} onCancel={() => leave(() => undefined)} />
+            <ThemeEditor theme={draft.theme} from={draft.from} themes={allThemes(settings)} onChange={(theme) => setDraft((open) => open && { ...open, theme })} onApply={apply} onSave={save} onCancel={() => leave(() => undefined)} />
           )}
         </main>
       </div>

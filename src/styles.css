@@ -621,7 +621,7 @@ button.chip[aria-expanded="true"] {
   border-radius: 14px;
   outline: none;
   background: var(--bg);
-  box-shadow: 0 24px 64px #000000a6;
+  box-shadow: 0 24px 64px #00000073;
   color: var(--text);
   font-size: 13px;
   user-select: none;
@@ -1010,29 +1010,51 @@ label.plain-button:hover {
   outline-offset: 1px;
 }
 
-/* The theme editor: its controls, and beside them how the theme looks. */
-.settings-panel.wide {
-  width: min(1180px, calc(100vw - 32px));
-  height: min(820px, calc(100vh - 32px));
+/* The theme editor, at a side so that the app shows the theme being made. */
+.close-dialog.side {
+  align-items: stretch;
+  justify-content: flex-end;
+}
+
+.close-dialog.side > .settings-panel {
+  box-sizing: border-box;
+  width: min(460px, 100vw);
+  height: 100vh;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  box-shadow: -4px 0 16px #0003;
 }
 
 .theme-editor {
-  display: grid;
-  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 40%;
+  display: flex;
+  flex-direction: column;
   flex-grow: 1;
   min-height: 0;
 }
 
+.theme-editor .set-page {
+  padding: 4px 18px 18px;
+}
+
 .theme-editor aside {
-  padding: 4px 24px 0 0;
+  padding: 0 18px 10px;
+}
+
+.theme-editor aside p {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .theme-editor footer {
   display: flex;
-  grid-column: 1 / -1;
   align-items: center;
   gap: 8px;
-  padding: 12px 24px;
+  padding: 12px 18px;
   border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
 }
 
@@ -1067,64 +1089,124 @@ label.plain-button:hover {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 8px 5.5px;
 }
 
-.color-dot,
-.color-picker {
+.color-dot {
   box-sizing: border-box;
-  width: 24px;
-  height: 24px;
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
   padding: 0;
-  border: 0;
+  border: 1px solid color-mix(in srgb, var(--text) 30%, transparent);
   border-radius: 50%;
   cursor: pointer;
 }
 
 .color-dot[aria-pressed="true"],
-.color-picker.chosen {
+.color-row .color-dot[aria-expanded="true"] {
   box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
 }
 
-.color-picker {
-  overflow: hidden;
-  flex-shrink: 0;
-  border: 1px solid var(--muted);
-  appearance: none;
-  background: transparent;
-}
-
-.color-picker::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-
-.color-picker::-webkit-color-swatch {
-  border: 0;
-  border-radius: 0;
-}
-
-/* The one that opens every color, told by its ring. */
-.color-picker.any {
-  padding: 4px;
-  border: 0;
+/* The one that opens every color. */
+.color-dot.any {
   background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
 }
 
-.color-picker.any::-webkit-color-swatch {
+.color-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 4px 0 8px;
+  scroll-margin-bottom: 8px;
+}
+
+/* From left to right the color gets stronger, and from bottom to top lighter. */
+.picker-square {
+  position: relative;
+  height: 150px;
+  border-radius: 8px;
+  background-image: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.picker-square i {
+  position: absolute;
+  box-sizing: border-box;
+  width: 18px;
+  height: 18px;
+  border: 2px solid #fff;
   border-radius: 50%;
+  box-shadow: 0 0 0 1px #0009, 0 1px 4px #0009;
+  pointer-events: none;
+  translate: -50% -50%;
+}
+
+.intensity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.intensity input {
+  flex-grow: 1;
+  min-width: 0;
+  height: 6px;
+  margin: 0;
+  appearance: none;
+  border-radius: 3px;
+  background: linear-gradient(to right, var(--border), var(--accent));
+  cursor: pointer;
+}
+
+.intensity output {
+  width: 34px;
+  text-align: right;
+}
+
+.intensity input::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  appearance: none;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.picker-hue {
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  appearance: none;
+  border-radius: 7px;
+  background: linear-gradient(to right, red, yellow, lime, cyan, blue, magenta, red);
+  cursor: pointer;
+}
+
+.picker-hue::-webkit-slider-thumb {
+  width: 18px;
+  height: 18px;
+  appearance: none;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: 0 0 0 1px #0009, 0 1px 4px #0009;
 }
 
 .palettes {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
-  gap: 7px;
+  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  gap: 6px;
 }
 
 .palettes button {
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding: 9px 10px;
+  padding: 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--deep);
@@ -1155,26 +1237,63 @@ label.plain-button:hover {
   border-radius: 3px;
 }
 
-.color-rows {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
-  gap: 2px 18px;
-  padding: 8px 14px;
+.color-group + .color-group {
+  border-top: 1px solid color-mix(in srgb, var(--border) 45%, transparent);
+}
+
+.color-group > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.color-group > button:hover {
+  background: var(--hover);
+}
+
+.color-group > button[aria-expanded="false"] .icon {
+  rotate: -90deg;
+}
+
+.color-group > button span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin-left: auto;
+}
+
+.color-group > button i {
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 1px solid color-mix(in srgb, var(--text) 25%, transparent);
+  border-radius: 3px;
 }
 
 .color-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
-  min-width: 0;
-  height: 34px;
+  gap: 0 9px;
+  padding: 3px 14px;
 }
 
 .color-row > span {
-  flex-grow: 1;
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .color-row small {
@@ -1194,13 +1313,9 @@ label.plain-button:hover {
   font-size: 12px;
 }
 
-.theme-warning {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 12px 0 0;
-  color: var(--muted);
-  font-size: 12px;
+.color-row .color-picker {
+  width: 100%;
+  padding-top: 10px;
 }
 
 /* Painted with the variables of the theme it shows, not those of the theme in use. */
@@ -1208,7 +1323,7 @@ label.plain-button:hover {
   position: relative;
   display: grid;
   grid-template: minmax(0, 1fr) 24px / 38% minmax(0, 1fr);
-  height: 270px;
+  height: 236px;
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1307,7 +1422,6 @@ label.plain-button:hover {
 }
 
 .sample-menu small {
-  margin-left: 6px;
   color: var(--muted);
 }
 
@@ -1329,24 +1443,14 @@ label.plain-button:hover {
   color: var(--accent);
 }
 
-@media (max-width: 900px) {
-  .theme-editor {
-    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
-  }
+.theme-sample [data-color] {
+  cursor: pointer;
+}
 
-  .theme-editor aside {
-    order: -1;
-    padding: 0 24px 12px;
-  }
-
-  .theme-sample {
-    height: 200px;
-  }
-
-  .sample-menu {
-    top: 10px;
-    bottom: auto;
-  }
+/* The part a click would open. */
+.theme-sample [data-color]:hover:not(:has([data-color]:hover)) {
+  outline: 1.5px dashed var(--text);
+  outline-offset: -1px;
 }
 
 .settings-panel button:focus-visible,
@@ -2730,7 +2834,7 @@ button.changes-button:hover {
   border-radius: 14px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 24px 64px #000000a6;
+  box-shadow: 0 24px 64px #00000073;
 }
 
 .palette-input {

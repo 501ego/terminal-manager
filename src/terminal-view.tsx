@@ -15,6 +15,7 @@ import { CloseDialog } from "./close-dialog";
 import { watchCommands } from "./command-blocks";
 import { recordCommand } from "./command-history";
 import { debugEnabled, debugLog } from "./debug-log";
+import { readWebglDim } from "./dim-text";
 import { activeMatchBackground, FindBox, type FindColors } from "./find-box";
 import { sendCommittedText } from "./ime-input";
 import { openPath } from "./open-path";
@@ -235,7 +236,10 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
     term.loadAddon(fit);
     term.loadAddon(search);
     term.open(container);
-    if (!softwareRendering()) loadWebgl(term);
+    if (!softwareRendering()) {
+      readWebglDim(term, () => ({ theme: themeOf(latest.current.settings), least: latest.current.settings.minContrast }));
+      loadWebgl(term);
+    }
     fit.fit();
     termRef.current = term;
     fitRef.current = fit;

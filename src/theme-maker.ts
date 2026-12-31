@@ -1,8 +1,10 @@
-import { contrast, isDark, readable, toHex, toLch, type Lch } from "./color";
+import { channels, contrast, isDark, maxChroma, readable, toHex, toLch, type Lch } from "./color";
 import { TERMINAL_COLORS, UI_COLORS, type TerminalColor, type Theme, type UiTokens } from "./themes";
 
 /** The contrast WCAG asks for normal text. */
 export const TEXT_CONTRAST = 4.5;
+/** That of a color made for a dark background on a light one, or the other way round: with the least it looks dull. */
+const FLIPPED_CONTRAST = 6.5;
 
 const HUES = ["red", "green", "yellow", "blue", "magenta", "cyan"] as const;
 type Hue = (typeof HUES)[number];
@@ -77,7 +79,10 @@ const sameMode = (a: Theme, b: Theme): boolean => isDark(a.ui.bg) === isDark(b.u
 
 /** How far apart two colors that look the same may be: a tint is rounded each time its hue is read. */
 const ROUNDING = 2;
-const alike = (a: string, b: string): boolean => [1, 3, 5].every((at) => Math.abs(Number.parseInt(a.slice(at, at + 2), 16) - Number.parseInt(b.slice(at, at + 2), 16)) <= ROUNDING);
+const alike = (a: string, b: string): boolean => {
+  const other = channels(b);
+  return channels(a).every((channel, at) => Math.abs(channel - other[at]) <= ROUNDING);
+};
 
 /** The one of `choices` that `theme` has: the one that changes nothing in it. */
 export function chosenIn(theme: Theme, choices: readonly Choice[]): Choice | undefined {
@@ -150,19 +155,19 @@ const BACKGROUNDS = TONES.map(({ id, label, lightness, chroma }): Choice => {
   return { id, label, apply };
 });
 
-/** `theme` with its texts in plain greys, for a dark or a light background. */
+/** `theme` with its texts in plain greys, for a dark or a light background. There what is white to a program is a text too, so it is dark. */
 function withGreys(theme: Theme, dark: boolean): Theme {
-  const grey = (lightness: number): string => toHex([lightness, 0, 0]);
-  const text = grey(dark ? 0.93 : 0.25);
-  return withTerminal(withUi(theme, { text, muted: grey(dark ? 0.7 : 0.5) }), { foreground: text, black: grey(0.3), brightBlack: grey(0.55), white: grey(0.85), brightWhite: grey(0.97) });
+  const [text, muted, black, brightBlack, white, brightWhite] = (dark ? [0.93, 0.7, 0.3, 0.55, 0.85, 0.97] : [0.25, 0.5, 0.25, 0.5, 0.5, 0.4]).map((lightness) => toHex([lightness, 0, 0]));
+  return withTerminal(withUi(theme, { text, muted }), { foreground: text, black, brightBlack, white, brightWhite });
 }
 
 /** `theme` with the colors of a `part` of `base`, lighter or darker where they would not read on another background. */
 function withPartOf(theme: Theme, base: Theme, part: Part): Theme {
+  const least = sameMode(theme, base) ? TEXT_CONTRAST : FLIPPED_CONTRAST;
   return FIELDS.filter((field) => field.part === part).reduce((made, field) => {
     const color = field.read(base);
     const back = field.on?.(made);
-    return field.write(made, back === undefined || back === field.on?.(base) ? color : readable(color, back, TEXT_CONTRAST));
+    return field.write(made, back === undefined || back === field.on?.(base) ? color : readable(color, back, least));
   }, theme);
 }
 
@@ -215,11 +220,48 @@ export function sameTheme(a: Theme, b: Theme): boolean {
   return a.label === b.label && FIELDS.every(({ read }) => read(a) === read(b));
 }
 
+/** Under this chroma a color is a grey, whose hue means nothing. */
+const GREY = 0.004;
+
+/** The colors of a `part` whose intensity can be changed; of the texts, those that are read. */
+const intenseFields = (part: Part): ColorField[] => FIELDS.filter((field) => field.part === part && (part !== "text" || field.on !== undefined));
+
+/** How far a text is from its background, or another color from grey: from 0 to 1 of the `most` it can be. And that color with another intensity. */
+function intensityIn(theme: Theme, field: ColorField): { value: number; most: number; withValue: (value: number) => string } {
+  const [lightness, chroma, ownHue] = toLch(field.read(theme));
+  if (field.part === "text") {
+    const back = toLch(field.on?.(theme) ?? theme.ui.bg)[0];
+    const most = (isDark(theme.ui.bg) ? 1 : 0) - back;
+    return { value: Math.min(1, Math.max(0, (lightness - back) / most)), most: Math.abs(most), withValue: (value) => toHex([back + most * value, chroma, ownHue]) };
+  }
+  const hue = chroma < GREY ? toLch(theme.ui.accent)[2] : ownHue;
+  const most = maxChroma(lightness, hue);
+  return { value: most < GREY ? 0 : Math.min(1, chroma / most), most, withValue: (value) => toHex([lightness, most * value, hue]) };
+}
+
+/** How intense the colors of a `part` of `theme` are together, from 0 to 1; one that can hardly change, as a white, hardly counts. */
+export function intensityOf(theme: Theme, part: Part): number {
+  const all = intenseFields(part).map((field) => intensityIn(theme, field));
+  const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
+  return sum(all.map(({ value, most }) => value * most)) / sum(all.map(({ most }) => most));
+}
+
+/** `theme` with the colors of a `part` as intense as `target` together, where the ones that were more so still are. */
+export function withIntensity(theme: Theme, part: Part, target: number): Theme {
+  const now = intensityOf(theme, part);
+  const moved = (value: number): number => (target > now ? value + ((1 - value) * (target - now)) / (1 - now) : now === 0 ? 0 : (value * target) / now);
+  return intenseFields(part).reduce((made, field) => {
+    const { value, withValue } = intensityIn(theme, field);
+    return field.write(made, withValue(moved(value)));
+  }, theme);
+}
+
 /** What a color is chosen with in the quick part. */
-type Part = "highlight" | "palette" | "background" | "text";
+export type Part = "highlight" | "palette" | "background" | "text";
 
 /** One color of the app that can be chosen. */
 export interface ColorField {
+  id: string;
   label: string;
   part?: Part;
   read: (theme: Theme) => string;
@@ -229,6 +271,7 @@ export interface ColorField {
 }
 
 const ui = (label: string, part: Part, key: keyof UiTokens, on?: keyof UiTokens): ColorField => ({
+  id: `ui.${key}`,
   label,
   part,
   read: (theme) => theme.ui[key],
@@ -237,6 +280,7 @@ const ui = (label: string, part: Part, key: keyof UiTokens, on?: keyof UiTokens)
 });
 
 const inTerminal = (label: string, part: Part, key: TerminalColor, isText = true): ColorField => ({
+  id: `terminal.${key}`,
   label,
   part,
   read: (theme) => theme.terminal[key],
@@ -250,7 +294,7 @@ export const COLOR_GROUPS: readonly { title: string; fields: readonly ColorField
     title: "Backgrounds",
     fields: [
       // The pane around the text is the same background.
-      { label: "Terminal", part: "background", read: (theme) => theme.ui.bg, write: (theme, color) => withTerminal(withUi(theme, { bg: color }), { background: color }) },
+      { id: "ui.bg", label: "Terminal", part: "background", read: (theme) => theme.ui.bg, write: (theme, color) => withTerminal(withUi(theme, { bg: color }), { background: color }) },
       ui("Sidebar and status bar", "background", "deep"),
       ui("Menus and dialogs", "background", "surface"),
       ui("Under the mouse", "background", "hover"),
@@ -284,11 +328,12 @@ export const COLOR_GROUPS: readonly { title: string; fields: readonly ColorField
   {
     title: "Terminal text",
     fields: [
-      inTerminal("Text", "text", "foreground"),
+      inTerminal("Normal text", "text", "foreground"),
       inTerminal("Cursor", "highlight", "cursor", false),
       inTerminal("Letter under the cursor", "background", "cursorAccent", false),
       inTerminal("Selection", "background", "selectionBackground", false),
       {
+        id: "terminal.selectionForeground",
         label: "Selected text",
         read: ({ terminal }) => terminal.selectionForeground ?? terminal.foreground,
         write: (theme, color) => withTerminal(theme, { selectionForeground: color }),
@@ -306,7 +351,7 @@ export const COLOR_GROUPS: readonly { title: string; fields: readonly ColorField
       inTerminal("Blue", "palette", "blue"),
       inTerminal("Magenta", "palette", "magenta"),
       inTerminal("Cyan", "palette", "cyan"),
-      inTerminal("White", "text", "white", false),
+      inTerminal("White", "text", "white"),
     ],
   },
   {
@@ -319,12 +364,13 @@ export const COLOR_GROUPS: readonly { title: string; fields: readonly ColorField
       inTerminal("Bright blue", "palette", "brightBlue"),
       inTerminal("Bright magenta", "palette", "brightMagenta"),
       inTerminal("Bright cyan", "palette", "brightCyan"),
-      inTerminal("Bright white", "text", "brightWhite", false),
+      inTerminal("Bright white", "text", "brightWhite"),
     ],
   },
 ];
 
-const FIELDS = COLOR_GROUPS.flatMap(({ fields }) => fields);
+/** Every color of a theme that can be chosen. */
+export const FIELDS = COLOR_GROUPS.flatMap(({ fields }) => fields);
 
 /** The fields of `theme` whose text is hard to read. */
 export function hardToRead(theme: Theme): ColorField[] {

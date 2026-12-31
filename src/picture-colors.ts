@@ -1,4 +1,4 @@
-import { isDark, toHex, toLch } from "./color";
+import { hexOf, isDark, toHex, toLch } from "./color";
 import { highlightOf, withBackground, type Choice, type Choices } from "./theme-maker";
 import type { Theme } from "./themes";
 
@@ -20,7 +20,6 @@ export interface PictureColors {
 export function mainColors(rgba: Uint8ClampedArray): PictureColors {
   const bins = new Map<string, { count: number; r: number; g: number; b: number }>();
   const hueWeight = new Array<number>(HUE_SECTORS).fill(0);
-  const hexOf = (channels: readonly number[]): string => `#${channels.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`;
   for (let at = 0; at < rgba.length; at += 4) {
     if (rgba[at + 3] < 128) continue;
     const [r, g, b] = [rgba[at], rgba[at + 1], rgba[at + 2]];
@@ -33,7 +32,7 @@ export function mainColors(rgba: Uint8ClampedArray): PictureColors {
   }
   const colors = [...bins.values()]
     .map(({ count, r, g, b }) => {
-      const hex = hexOf([r / count, g / count, b / count]).toUpperCase();
+      const hex = hexOf([r / count, g / count, b / count]);
       // A small strong color catches the eye more than a large dull one.
       return { hex, strength: Math.sqrt(count) * (toLch(hex)[1] + 0.005) };
     })

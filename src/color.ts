@@ -2,7 +2,9 @@
 export type Lch = readonly [lightness: number, chroma: number, hue: number];
 
 const LIGHTNESS_STEP = 0.01;
-const CHROMA_TRIES = 10;
+/** More than any color of a screen has. */
+const CHROMA_MOST = 0.4;
+const CHROMA_TRIES = 12;
 /** The luminance from which black text reads better than white. */
 const MID_LUMINANCE = 0.18;
 
@@ -17,10 +19,17 @@ export function parseHex(text: string): string | null {
   return `#${digits.length === 3 ? digits.replace(/./g, "$&$&") : digits}`.toUpperCase();
 }
 
-function linearRgb(hex: string): [number, number, number] {
-  const channel = (at: number): number => toLinear(Number.parseInt(hex.slice(at, at + 2), 16) / 255);
-  return [channel(1), channel(3), channel(5)];
+/** Red, green and blue of `#RRGGBB`, from 0 to 255. */
+export function channels(hex: string): number[] {
+  return [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
 }
+
+/** The color `#RRGGBB` with those channels, from 0 to 255. */
+export function hexOf(rgb: readonly number[]): string {
+  return `#${rgb.map((channel) => Math.round(channel).toString(16).padStart(2, "0")).join("")}`.toUpperCase();
+}
+
+const linearRgb = (hex: string): number[] => channels(hex).map((channel) => toLinear(channel / 255));
 
 /** Of a color `#RRGGBB`. */
 export function toLch(hex: string): Lch {
@@ -48,22 +57,51 @@ function lchToLinear([lightness, chroma, hue]: Lch): number[] {
   ];
 }
 
+const isShown = (lch: Lch): boolean => lchToLinear(lch).every((channel) => channel > -0.0005 && channel < 1.0005);
+
+/** The most chroma a screen shows at that lightness and hue. */
+export function maxChroma(lightness: number, hue: number): number {
+  let [shown, tooMuch] = [0, CHROMA_MOST];
+  for (let tries = 0; tries < CHROMA_TRIES; tries++) {
+    const half = (shown + tooMuch) / 2;
+    if (isShown([lightness, half, hue])) shown = half;
+    else tooMuch = half;
+  }
+  return shown;
+}
+
 /** `lch` as `#RRGGBB`. One no screen can show loses chroma, never lightness or hue. */
 export function toHex([lightness, chroma, hue]: Lch): string {
   const light = clamp(lightness);
-  const fits = (tried: number): boolean => lchToLinear([light, tried, hue]).every((channel) => channel > -0.0005 && channel < 1.0005);
-  let [shown, tooMuch] = fits(chroma) ? [chroma, chroma] : [0, chroma];
-  for (let tries = 0; shown < tooMuch && tries < CHROMA_TRIES; tries++) {
-    const half = (shown + tooMuch) / 2;
-    if (fits(half)) shown = half;
-    else tooMuch = half;
-  }
-  const digits = lchToLinear([light, shown, hue]).map((channel) =>
-    Math.round(toGamma(clamp(channel)) * 255)
-      .toString(16)
-      .padStart(2, "0"),
-  );
-  return `#${digits.join("")}`.toUpperCase();
+  const shown = isShown([light, chroma, hue]) ? chroma : maxChroma(light, hue);
+  return hexOf(lchToLinear([light, shown, hue]).map((channel) => toGamma(clamp(channel)) * 255));
+}
+
+/** Hue (degrees), strength and light (0 to 1): the color as a point on a square, for choosing it by hand. */
+export type Hsv = readonly [hue: number, strength: number, light: number];
+
+/** Of a color `#RRGGBB`; the hue of a grey is 0. */
+export function toHsv(hex: string): Hsv {
+  const [r, g, b] = channels(hex).map((channel) => channel / 255);
+  const light = Math.max(r, g, b);
+  const range = light - Math.min(r, g, b);
+  if (range === 0) return [0, 0, light];
+  const sector = light === r ? (g - b) / range : light === g ? 2 + (b - r) / range : 4 + (r - g) / range;
+  return [(sector * 60 + 360) % 360, range / light, light];
+}
+
+export function fromHsv([hue, strength, light]: Hsv): string {
+  const channel = (offset: number): number => {
+    const sector = (offset + hue / 60) % 6;
+    return 255 * light * (1 - strength * Math.max(0, Math.min(sector, 4 - sector, 1)));
+  };
+  return hexOf([channel(5), channel(3), channel(1)]);
+}
+
+/** `color` over `back`, of which it lets the rest of `strength` through. */
+export function mix(color: string, back: string, strength: number): string {
+  const under = channels(back);
+  return hexOf(channels(color).map((channel, at) => channel * strength + under[at] * (1 - strength)));
 }
 
 function luminance(hex: string): number {

@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { contrast, parseHex, readable, toHex, toLch } from "./color";
+import { contrast, fromHsv, mix, parseHex, readable, toHex, toHsv, toLch } from "./color";
 import { mainColors, withPicture } from "./picture-colors";
-import { COLOR_GROUPS, chosenIn, choicesFrom, hardToRead, highlightOf, pictureHighlights, sameTheme, withBackground, withContrast, withHighlight, type Choice } from "./theme-maker";
+import { COLOR_GROUPS, chosenIn, choicesFrom, hardToRead, highlightOf, intensityOf, pictureHighlights, sameTheme, withBackground, withContrast, withHighlight, withIntensity, type Choice, type Part } from "./theme-maker";
 import { THEMES, type Theme } from "./themes";
 
 const FIELDS = COLOR_GROUPS.flatMap(({ fields }) => fields);
@@ -27,6 +27,13 @@ test("a color code may be short, or come without its #", () => {
   expect(parseHex(" #abc ")).toBe("#AABBCC");
   expect(parseHex("61afef")).toBe("#61AFEF");
   for (const text of ["", "#12", "#12345", "red", "#GGGGGG"]) expect(parseHex(text)).toBeNull();
+});
+
+test("a color is a point on the square of its hue, and back", () => {
+  for (const color of ["#000000", "#FFFFFF", "#FF0000", "#61AFEF", "#0B0B0C", "#C559C4", "#98C379"]) expect(fromHsv(toHsv(color))).toBe(color);
+  expect(toHsv("#00FF00")).toEqual([120, 1, 1]);
+  expect(toHsv("#808080").slice(0, 2)).toEqual([0, 0]);
+  expect(mix("#FFFFFF", "#000000", 0.5)).toBe("#808080");
 });
 
 test("a color is only changed when it does not read, and then it does", () => {
@@ -88,6 +95,28 @@ test("a new highlight tints the background again, but not one of the theme", () 
   expect(made.ui.accent).toBe("#FF8800");
   expect(made.ui.bg).not.toBe(theme.ui.bg);
   expect(withHighlight(THEMES[0], highlightOf("#FF8800"), choices).ui.bg).toBe(THEMES[0].ui.bg);
+});
+
+const PARTS: readonly Part[] = ["background", "text", "highlight", "palette"];
+
+test.each(each)("the intensity of each part of %s goes where the bar does, and changes nothing else", (_, theme) => {
+  for (const part of PARTS) {
+    const now = intensityOf(theme, part);
+    const others = FIELDS.filter((field) => field.part !== part);
+    for (const target of [0.1, 0.4, 0.9]) {
+      const made = withIntensity(theme, part, target);
+      // A weak color is rounded a lot, and a black or a white background has no color to give.
+      if (part !== "background") expect(Math.abs(intensityOf(made, part) - target)).toBeLessThan(0.1);
+      for (const { read, id } of others) if (id !== "terminal.selectionForeground") expect(read(made)).toBe(read(theme));
+    }
+    expect(Math.abs(intensityOf(withIntensity(theme, part, now), part) - now)).toBeLessThan(0.02);
+  }
+  const text = (target: number): number => contrast(withIntensity(theme, "text", target).terminal.foreground, theme.ui.bg);
+  expect(text(0.9)).toBeGreaterThan(text(0.6));
+});
+
+test.each(each)("every text of %s reads", (_, theme) => {
+  expect(labels(theme)).toEqual([]);
 });
 
 test("themes are the same by their name and colors", () => {

@@ -8,8 +8,8 @@ export const SEPARATOR_STYLES = ["off", "left", "center", "right"] as const;
 /** One entry of `SEPARATOR_STYLES`. */
 export type SeparatorStyle = (typeof SEPARATOR_STYLES)[number];
 
-/** Contrast ratios offered: none, and the WCAG minimum for large and for normal text. */
-export const MIN_CONTRASTS = [1, 3, 4.5] as const;
+/** Contrast ratios offered: none, and what WCAG asks for a text that reads (AA) and that reads easily (AAA). */
+export const MIN_CONTRASTS = [1, 4.5, 7] as const;
 
 /** What may show a desktop notification: nothing, long commands, or also a Claude that waits or finished. */
 export const NOTIFY_LEVELS = ["off", "commands", "all"] as const;
@@ -78,7 +78,7 @@ export const DEFAULT_SETTINGS: Settings = {
   lightTheme: DEFAULT_THEMES.lightTheme,
   customThemes: [],
   dimPanes: true,
-  minContrast: 3,
+  minContrast: 4.5,
   newTabHere: true,
   tabDetails: true,
   clickMovesCursor: true,
