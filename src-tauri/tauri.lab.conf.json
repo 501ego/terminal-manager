@@ -1,0 +1,18 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "identifier": "local.terminal-manager.dev",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Terminal Manager Lab",
+        "width": 1000,
+        "height": 650,
+        "visible": false,
+        "backgroundColor": "#21252B",
+        "dragDropEnabled": false,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
+      }
+    ]
+  }
+}

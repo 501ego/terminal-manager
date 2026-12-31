@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "test": "vitest run",
     "tauri": "tauri",
-    "dev-app": "node scripts/dev-app.mjs"
+    "build-lab": "tauri build --no-bundle --config src-tauri/tauri.lab.conf.json"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
