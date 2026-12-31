@@ -1979,6 +1979,24 @@ button.changes-button:hover {
   background: color-mix(in srgb, var(--tab-color) 35%, transparent);
 }
 
+/* Claude calls: its icon says what for. */
+.tab-row .tab-icon:is(.waiting, .done) {
+  color: var(--deep);
+}
+
+.tab-row .tab-icon.waiting {
+  background: var(--warning);
+}
+
+.tab-row .tab-icon.done {
+  background: var(--success);
+}
+
+.tab-icon:is(.waiting, .done) svg {
+  width: 18px;
+  height: 18px;
+}
+
 .tab-title {
   flex-grow: 1;
   min-width: 0;
@@ -2048,7 +2066,7 @@ button.changes-button:hover {
   display: none;
 }
 
-/* Takes the place of the sign of its tab, which is also in the tooltip of the row. */
+/* Takes the place of the dot of its tab, which is also in the tooltip of the row. */
 .tab-more {
   position: absolute;
   right: 6px;
@@ -2056,16 +2074,12 @@ button.changes-button:hover {
   height: 24px;
 }
 
-.tab-row:is(:hover, :has(.tab-more:focus-visible)) :is(.signal, .dot) {
+.tab-row:is(:hover, :has(.tab-more:focus-visible)) .dot {
   visibility: hidden;
 }
 
 .dot.running {
   background: var(--success);
-}
-
-.dot.idle {
-  background: color-mix(in srgb, var(--text) 40%, transparent);
 }
 
 .dot.failed {

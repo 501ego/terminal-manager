@@ -1,8 +1,8 @@
-import { useRef, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent } from "react";
+import { useRef, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ProgressBar } from "./progress-bar";
 import { Icon } from "./icons";
 import { Spark } from "./spark";
-import { SignalMark } from "./signal-mark";
+import { SignalMark, SignalShape } from "./signal-mark";
 import { displayTitle, tabSignal, type Action, type Tab } from "./tab-state";
 
 let focusBeforeTitle: Element | null = null;
@@ -70,18 +70,19 @@ export function TabRow({
     }
   };
 
-  const icon = number !== null ? (
-    <span className="tab-icon number">{number}</span>
-  ) : (
-    <span className="tab-icon" title={signal.kind === "working" ? signal.title : undefined}>
-      {tab.claudeActive === true ? <Spark working={signal.kind === "working"} /> : <Icon name={tab.doc === undefined ? "terminal" : "file"} size={14} />}
-    </span>
-  );
+  // What Claude does shows in the icon of the tab, and what the shell does as a dot at the end of the row.
+  const calls = signal.kind === "waiting" || signal.kind === "done";
+  const glyph = (): ReactNode => {
+    if (calls) return <SignalShape kind={signal.kind} />;
+    if (tab.claudeActive === true) return <Spark working={signal.kind === "working"} />;
+    return <Icon name={tab.doc === undefined ? "terminal" : "file"} size={14} />;
+  };
+  const icon = number !== null ? <span className="tab-icon number">{number}</span> : <span className={calls ? `tab-icon ${signal.kind}` : "tab-icon"}>{glyph()}</span>;
   const className = ["tab-row", active && "active", tab.attention === true && `attention ${signal.kind}`, selected && "selected", signal.kind === "working" && "working", held && "held"]
     .filter(Boolean)
     .join(" ");
-  // While Claude works, its star in the icon says so.
-  const status = signal.kind !== "working" && <SignalMark signal={signal} />;
+  const inIcon = calls || signal.kind === "working" || (signal.kind === "running" && tab.claudeActive === true);
+  const status = !inIcon && signal.kind !== "idle" && <SignalMark signal={signal} />;
   const splitMark = grouped && (
     <span className="tab-split" title="In split view">
       <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.2">
