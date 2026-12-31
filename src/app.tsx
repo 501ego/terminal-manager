@@ -14,6 +14,7 @@ import {
   initialState,
   isForeignSession,
   reducer,
+  tabSignal,
   toSaved,
   type Action,
   type ClaudeEventKind,
@@ -22,6 +23,7 @@ import {
   type SidebarLayout,
   type State,
   type Tab,
+  type TabSignal,
 } from "./tab-state";
 import { Sidebar } from "./sidebar";
 import type { PaneDrop } from "./sidebar-drag";
@@ -552,6 +554,8 @@ export function App() {
       ? new Map<string, Rect>(activeId === null ? [] : [[activeId, FULL_RECT]])
       : layoutRects(shownGroup.layout);
   const activeTab = state.tabs.find((tab) => tab.id === activeId);
+  const signalled = (kind: TabSignal["kind"]): string[] =>
+    sidebarOrder(state).filter((id) => id !== activeId && state.tabs.some((tab) => tab.id === id && tabSignal(tab).kind === kind));
   // Sessions a resume bar must not offer: they run in some tab.
   const runningSessions = state.tabs
     .flatMap((tab) => (tab.claudeActive === true && tab.claudeSession !== null ? [tab.claudeSession] : []))
@@ -925,6 +929,9 @@ export function App() {
                 }
           }
           profiles={profiles}
+          waiting={signalled("waiting")}
+          done={signalled("done")}
+          onShow={(id) => dispatch({ type: "activate", id })}
           onSlot={setResumeSlot}
         />
       </div>

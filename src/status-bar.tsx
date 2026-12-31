@@ -80,10 +80,17 @@ export function abbreviateHome(cwd: string, home: string | null): string {
 export function StatusBar({
   tab,
   profiles,
+  waiting,
+  done,
+  onShow,
   onSlot,
 }: Readonly<{
   tab: { profile: string; cwd: string | null; branch: string | null; lastExit?: number; lastDurationMs?: number } | undefined;
   profiles: Profile[];
+  /** Tabs not on screen where Claude waits for an answer, and where it finished; each chip shows its first one. */
+  waiting: readonly string[];
+  done: readonly string[];
+  onShow: (id: string) => void;
   onSlot: (element: HTMLElement | null) => void;
 }>) {
   const [version, setVersion] = useState<string | null>(null);
@@ -119,6 +126,16 @@ export function StatusBar({
           <span className="status-bar-profile">{profiles.find(([id]) => id === tab.profile)?.[1] ?? tab.profile}</span>
           {tab.lastExit !== undefined && <span>{`exit ${tab.lastExit} · ${formatDuration(tab.lastDurationMs ?? 0)}`}</span>}
         </>
+      )}
+      {waiting.length > 0 && (
+        <button type="button" className="status-bar-chip waiting" title="Go to the tab where Claude waits" onClick={() => onShow(waiting[0])}>
+          {waiting.length} waiting
+        </button>
+      )}
+      {done.length > 0 && (
+        <button type="button" className="status-bar-chip done" title="Go to the tab where Claude finished" onClick={() => onShow(done[0])}>
+          {done.length} finished
+        </button>
       )}
       <span ref={onSlot} className="status-bar-slot" />
       {tab !== undefined && tab.cwd !== null && (

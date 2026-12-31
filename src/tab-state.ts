@@ -594,7 +594,7 @@ export function hidesCommands(tab: Tab): boolean {
 
 /** What the sidebar shows about a tab: `kind` is the CSS class of its dot or badge, `title` says it in words. */
 export interface TabSignal {
-  kind: "failed" | "unread" | "working" | "running" | "idle";
+  kind: "failed" | "waiting" | "done" | "unread" | "working" | "running" | "idle";
   title: string;
 }
 
@@ -608,8 +608,8 @@ export function tabSignal(tab: Tab): TabSignal {
   if (tab.lastExit !== undefined && tab.lastExit !== 0) {
     return { kind: "failed", title: `Last command failed (exit ${tab.lastExit})` };
   }
-  if (tab.claudeWaiting === true) return { kind: "unread", title: "Claude is waiting for your answer" };
-  if (tab.attention === true) return { kind: "unread", title: "Claude finished" };
+  if (tab.claudeWaiting === true) return { kind: "waiting", title: "Claude is waiting for your answer" };
+  if (tab.attention === true) return { kind: "done", title: "Claude finished" };
   if (hasClaudeWork(tab)) {
     return { kind: "working", title: tab.claudeBusy === true ? "Claude is working" : "Claude has background tasks running" };
   }
@@ -617,6 +617,14 @@ export function tabSignal(tab: Tab): TabSignal {
   if (tab.claudeActive === true) return { kind: "running", title: "Claude is open" };
   if (tab.commandRunning === true) return { kind: "running", title: "Command running" };
   return { kind: "idle", title: tab.doc === undefined && hidesCommands(tab) ? "No command reported" : "Idle" };
+}
+
+const URGENCY: readonly TabSignal["kind"][] = ["waiting", "done", "failed", "working", "unread", "running", "idle"];
+
+/** The sign a collapsed section shows for the tabs it hides: the most urgent of theirs; null when none says anything. */
+export function sectionSignal(tabs: readonly Tab[]): TabSignal | null {
+  const signals = tabs.map(tabSignal).filter((signal) => signal.kind !== "idle");
+  return signals.sort((a, b) => URGENCY.indexOf(a.kind) - URGENCY.indexOf(b.kind)).at(0) ?? null;
 }
 
 /** The label a tab shows: the Claude session name while Claude runs in it (unless the user renamed the tab), else its title. */

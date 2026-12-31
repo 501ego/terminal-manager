@@ -1,6 +1,7 @@
 import { Fragment, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { displayTitle, groupOf, tabSignal, type Action, type Profile, type Section, type State, type Tab } from "./tab-state";
+import { displayTitle, groupOf, sectionSignal, tabSignal, type Action, type Profile, type Section, type State, type Tab, type TabSignal } from "./tab-state";
+import { SignalMark } from "./signal-mark";
 import { TabRow } from "./tab-row";
 import { useSidebarDrag, type PaneDrop } from "./sidebar-drag";
 import { TabMenu } from "./tab-menu";
@@ -35,6 +36,7 @@ function SectionHeader({
   dropInto,
   held,
   attention,
+  hidden,
   dispatch,
   onDelete,
 }: Readonly<{
@@ -45,6 +47,8 @@ function SectionHeader({
   held: boolean;
   /** Whether a tab hidden in this collapsed section waits for attention; the header blinks. */
   attention: boolean;
+  /** The most urgent sign of the tabs this collapsed section hides, and how many they are; null when it is open. */
+  hidden: { signal: TabSignal | null; count: number } | null;
   dispatch: Dispatch<Action>;
   onDelete: () => void;
 }>) {
@@ -57,7 +61,7 @@ function SectionHeader({
 
   return (
     <div
-      className={classes("section-header", section.collapsed && "collapsed", dropInto && "drop-into", held && "held", attention && "attention")}
+      className={classes("section-header", section.collapsed && "collapsed", dropInto && "drop-into", held && "held", attention && `attention ${hidden?.signal?.kind ?? ""}`)}
       data-section-head={section.id}
       data-slide={`section-${section.id}`}
     >
@@ -91,6 +95,8 @@ function SectionHeader({
           {section.name}
         </span>
       )}
+      {hidden !== null && hidden.count > 0 && <span className="section-count">{hidden.count}</span>}
+      {hidden !== null && hidden.signal !== null && <SignalMark signal={hidden.signal} />}
       <button
         type="button"
         className="ib ib-24"
@@ -421,6 +427,7 @@ export function Sidebar({
               dropInto={into === section.id}
               held={drag?.id === section.id && drag.kind === "section"}
               attention={section.collapsed && tabs.some((tab) => tab.attention === true)}
+              hidden={section.collapsed ? { signal: sectionSignal(tabs), count: tabs.length } : null}
               dispatch={dispatch}
               onDelete={() => deleteSection(section)}
             />

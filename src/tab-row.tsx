@@ -1,4 +1,5 @@
 import { useRef, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent } from "react";
+import { SignalMark } from "./signal-mark";
 import { displayTitle, tabSignal, type Action, type Tab } from "./tab-state";
 
 let focusBeforeTitle: Element | null = null;
@@ -67,10 +68,10 @@ export function TabRow({
       </svg>
     </span>
   );
-  const className = ["tab-row", active && "active", tab.attention === true && "attention", selected && "selected", held && "held"]
+  const className = ["tab-row", active && "active", tab.attention === true && `attention ${signal.kind}`, selected && "selected", held && "held"]
     .filter(Boolean)
     .join(" ");
-  const status = <span className={`dot ${signal.kind}`} title={signal.title} />;
+  const status = <SignalMark signal={signal} />;
   const splitMark = grouped && (
     <span className="tab-split" title="In split view">
       <svg width="11" height="11" viewBox="0 0 11 11" fill="none" stroke="currentColor" strokeWidth="1.2">

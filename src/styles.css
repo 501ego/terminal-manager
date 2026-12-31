@@ -821,6 +821,22 @@ input {
   cursor: pointer;
 }
 
+.status-bar-chip {
+  flex-shrink: 0;
+  padding: 0 8px;
+  color: var(--deep);
+  font: inherit;
+  font-weight: 600;
+}
+
+.status-bar-chip.waiting {
+  background: var(--warning);
+}
+
+.status-bar-chip.done {
+  background: var(--success);
+}
+
 .status-bar-code {
   flex-shrink: 0;
   padding: 0 8px;
@@ -969,7 +985,15 @@ input {
 }
 
 .strip-badge.unread {
+  background: var(--accent);
+}
+
+.strip-badge.waiting {
   background: var(--warning);
+}
+
+.strip-badge.done {
+  background: var(--success);
 }
 
 .strip-badge.working {
@@ -1112,14 +1136,18 @@ input {
 /* Claude Code finished or waits for input in a tab that is not active: blink until the tab is activated. */
 @keyframes attention-blink {
   50% {
-    background: color-mix(in srgb, var(--warning) 35%, transparent);
+    background: color-mix(in srgb, var(--attention, var(--warning)) 30%, transparent);
   }
+}
+
+.attention.done {
+  --attention: var(--success);
 }
 
 .tab-row.attention,
 .section-header.attention,
 .strip-badge.attention {
-  animation: attention-blink 1s ease-in-out infinite;
+  animation: attention-blink 1.4s ease-in-out infinite;
 }
 
 .tab-row.selected {
@@ -1256,6 +1284,40 @@ input {
   border-radius: 4px;
 }
 
+.signal {
+  display: inline-flex;
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  /* Keeps its center in the column of the 7 px dots. */
+  margin: 0 -3.5px;
+  border-radius: 50%;
+  color: var(--deep);
+}
+
+.signal.waiting {
+  background: var(--warning);
+}
+
+.signal.done {
+  background: var(--success);
+}
+
+.section-count {
+  flex-shrink: 0;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--hover);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.section-header .signal,
+.section-header .dot {
+  margin-left: 2px;
+  margin-right: 2px;
+}
+
 .tab-more {
   width: 16px;
   height: 24px;
@@ -1274,7 +1336,7 @@ input {
 }
 
 .dot.unread {
-  background: var(--warning);
+  background: var(--accent);
 }
 
 /* 2 px larger than the dot, to read as a ring; the margin keeps it in the dots' column. */
