@@ -13,6 +13,7 @@ import { activeMatchBackground, FindBox, type FindColors } from "./find-box";
 import { CloseDialog } from "./close-dialog";
 import { themeById } from "./themes";
 import { fontStack, type Settings } from "./settings";
+import { windowShortcut } from "./shortcuts";
 import { hostPath, registerPathLinks } from "./path-links";
 import { isTextPath } from "./text-doc";
 import { osc52Text } from "./osc52";
@@ -335,7 +336,7 @@ function handlePaneShortcut(
  * F2 (tab rename, handled by the window listener), Ctrl+F or Ctrl+Shift+F (opens the find box through `onFind`),
  * Alt+Shift+ArrowRight / Alt+Shift+ArrowDown (split through `onSplit`), Ctrl+Shift+W (closes the pane
  * through `onClosePane`), and Ctrl+K (command palette), Ctrl+Shift+H (session history), Ctrl+T (new tab), Ctrl+Shift+T (reopen a tab) and
- * Ctrl+Tab / Ctrl+Shift+Tab (next / previous tab), all handled by the window listener.
+ * Ctrl+Tab / Ctrl+Shift+Tab (next / previous tab) and those of `windowShortcut`, all handled by the window listener.
  */
 function handleShortcut(
   event: KeyboardEvent,
@@ -376,6 +377,7 @@ function handleShortcut(
     return false;
   }
   if (isPlainCtrl(event, "k") || isPlainCtrl(event, "t")) return false;
+  if (windowShortcut(event) !== null) return false;
   if (event.ctrlKey && event.shiftKey && !event.altKey && ["h", "t"].includes(event.key.toLowerCase())) return false;
   if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "Tab") return false;
   return true;

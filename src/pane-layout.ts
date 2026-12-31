@@ -161,3 +161,28 @@ export function layoutDividers(layout: Layout): Divider[] {
   visit(layout, FULL_RECT, "");
   return dividers;
 }
+
+/** A way to go from a pane to the one beside it. */
+export type PaneDirection = "left" | "right" | "up" | "down";
+
+/** The pane beside `id` towards `direction`: of those past that edge, the nearest, then the one facing its middle; null at the border. */
+export function paneBeside(rects: ReadonlyMap<string, Rect>, id: string, direction: PaneDirection): string | null {
+  const from = rects.get(id);
+  if (from === undefined) return null;
+  const sideways = direction === "left" || direction === "right";
+  const start = (rect: Rect): number => (sideways ? rect.left : rect.top);
+  const end = (rect: Rect): number => (sideways ? rect.left + rect.width : rect.top + rect.height);
+  const middle = sideways ? from.top + from.height / 2 : from.left + from.width / 2;
+  // Percentages carry rounding errors.
+  const slack = 0.01;
+  let best: { id: string; gap: number; off: number } | null = null;
+  for (const [other, rect] of rects) {
+    if (other === id) continue;
+    const gap = direction === "right" || direction === "down" ? start(rect) - end(from) : start(from) - end(rect);
+    if (gap < -slack) continue;
+    const [low, high] = sideways ? [rect.top, rect.top + rect.height] : [rect.left, rect.left + rect.width];
+    const off = Math.max(low - middle, middle - high, 0);
+    if (best === null || gap < best.gap - slack || (gap < best.gap + slack && off < best.off)) best = { id: other, gap, off };
+  }
+  return best?.id ?? null;
+}

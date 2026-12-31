@@ -90,6 +90,11 @@ export function clampSetting(field: "fontSize" | "scrollback", n: number): numbe
   return Math.min(Math.max(Math.round(n), Math.min(...options)), Math.max(...options));
 }
 
+/** The font size `step` (+1, -1) from `size`, or the default one for 0. */
+export function zoomed(size: number, step: -1 | 0 | 1): number {
+  return step === 0 ? DEFAULT_SETTINGS.fontSize : clampSetting("fontSize", size + step);
+}
+
 function parseDoc(raw: string): unknown {
   try {
     return JSON.parse(raw);

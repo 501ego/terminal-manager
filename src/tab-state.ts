@@ -217,6 +217,8 @@ export type Action =
   | { type: "dock"; id: string; targetId: string; side: "left" | "right" | "top" | "bottom" }
   | { type: "undock"; id: string }
   | { type: "ratio"; id: string; path: string; ratio: number }
+  /** Gives every pane of the split view of tab `id` the same room. */
+  | { type: "equalize"; id: string }
   | { type: "maximize"; id: string }
   | { type: "openDoc"; sourceId: string; path: string; line?: number }
   /** Marks the viewer tab `id` as holding unsaved edits or not. */
@@ -953,6 +955,10 @@ export function reducer(state: State, action: Action): State {
       return undock(state, action.id);
     case "ratio":
       return resizeSplit(state, action.id, action.path, action.ratio);
+    case "equalize": {
+      const group = groupOf(state, action.id);
+      return group === undefined ? state : replaceGroup(state, group, { ...group, layout: balance(group.layout) });
+    }
     case "maximize":
       return toggleMaximize(state, action.id);
     case "openDoc":

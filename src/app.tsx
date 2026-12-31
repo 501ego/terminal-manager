@@ -39,13 +39,14 @@ import { CloseDialog } from "./close-dialog";
 import { PromptDialog } from "./prompt-dialog";
 import { trapTab } from "./focus-trap";
 import { SettingsDialog } from "./settings-dialog";
-import { DEFAULT_SETTINGS, parseSettings, resolveProfile, type Settings } from "./settings";
+import { DEFAULT_SETTINGS, parseSettings, resolveProfile, zoomed, type Settings } from "./settings";
+import { windowShortcut, type WindowShortcut } from "./shortcuts";
 import { applyUiTheme, themeById, THEMES } from "./themes";
 import { CommandPalette, type PaletteItem } from "./command-palette";
 import { HistoryDialog } from "./history-dialog";
 import { StatusBar } from "./status-bar";
 import { ago, canSwitchClaude, historyScopeOf, resumesInTab, switchMessage, type HistoryScope } from "./session-history";
-import { layoutDividers, layoutRects, leaves, type Divider, type Rect } from "./pane-layout";
+import { layoutDividers, layoutRects, leaves, paneBeside, type Divider, type Rect } from "./pane-layout";
 
 const SAVE_DELAY_MS = 500;
 const FULL_RECT: Rect = { left: 0, top: 0, width: 100, height: 100 };
@@ -531,6 +532,12 @@ export function App() {
         dispatch({ type: "reopen" });
         return;
       }
+      const shortcut = windowShortcut(event);
+      if (shortcut !== null) {
+        event.preventDefault();
+        runShortcut.current(shortcut);
+        return;
+      }
       if (event.ctrlKey && event.key === ",") {
         event.preventDefault();
         setSettingsOpen(true);
@@ -556,6 +563,20 @@ export function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [state, profiles, settings.defaultProfile, settings.newTabHere]);
 
+  const runShortcut = useRef<(shortcut: WindowShortcut) => void>(() => undefined);
+  runShortcut.current = (shortcut) => {
+    if (shortcut.kind === "zoom") {
+      changeSettings({ ...settings, fontSize: zoomed(settings.fontSize, shortcut.step) });
+      return;
+    }
+    const id =
+      shortcut.kind === "tab"
+        ? sidebarOrder(state).at(shortcut.index)
+        : state.activeId === null
+          ? null
+          : paneBeside(shownRects, state.activeId, shortcut.direction);
+    if (id) dispatch({ type: "activate", id });
+  };
   const addTab = (profile: string, title: string): void =>
     dispatch({ type: "add", profile, title, cwd: settings.newTabHere ? activeFolder(state, profile) : null });
   const guardedDispatch = (action: Action): void => {
@@ -974,6 +995,8 @@ export function App() {
                   }
                 }}
                 onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
+                onDoubleClick={() => dispatch({ type: "equalize", id: activeId })}
+                title="Double click for equal panes"
               />
             ))}
           {closedNotice !== null && (
