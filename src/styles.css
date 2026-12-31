@@ -1,5 +1,6 @@
 /* Mirrors THEMES one-half-dark `ui` in src/themes.ts; first paint only. */
 :root {
+  color-scheme: dark;
   --bg: #282C34;
   --deep: #21252B;
   --surface: #323842;
@@ -359,7 +360,13 @@ input {
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
-  background: var(--deep);
+  /* WebKitGTK paints its own light button over the background unless the native look is off, so the arrow is drawn here. */
+  appearance: none;
+  padding-right: 24px;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 13px center / 5px 5px no-repeat,
+    linear-gradient(-45deg, transparent 50%, var(--muted) 50%) right 8px center / 5px 5px no-repeat,
+    var(--deep);
   color: var(--text);
   font: inherit;
 }

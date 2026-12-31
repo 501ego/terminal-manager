@@ -438,7 +438,7 @@ export function App() {
   };
 
   useEffect(() => {
-    applyUiTheme(themeById(settings.theme).ui);
+    applyUiTheme(themeById(settings.theme));
   }, [settings.theme]);
 
   useEffect(() => {

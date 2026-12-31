@@ -20,10 +20,11 @@ export type UiTokens = {
 };
 
 /** Built-in themes pairing an xterm.js palette with app chrome colors. */
-export const THEMES: readonly { id: ThemeId; label: string; terminal: ITheme; ui: UiTokens }[] = [
+export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "light"; terminal: ITheme; ui: UiTokens }[] = [
   {
     id: "one-half-dark",
     label: "One Half Dark",
+    scheme: "dark",
     terminal: oneHalfDark,
     ui: {
       bg: "#282C34",
@@ -42,6 +43,7 @@ export const THEMES: readonly { id: ThemeId; label: string; terminal: ITheme; ui
   {
     id: "one-half-light",
     label: "One Half Light",
+    scheme: "light",
     terminal: {
       foreground: "#383A42",
       background: "#FAFAFA",
@@ -82,6 +84,7 @@ export const THEMES: readonly { id: ThemeId; label: string; terminal: ITheme; ui
   {
     id: "dracula",
     label: "Dracula",
+    scheme: "dark",
     terminal: {
       foreground: "#F8F8F2",
       background: "#282A36",
@@ -126,8 +129,12 @@ export function themeById(id: ThemeId): (typeof THEMES)[number] {
   return THEMES.find((theme) => theme.id === id) ?? THEMES[0];
 }
 
-/** Writes every UI token onto the document root as a `--<key>` CSS custom property. */
-export function applyUiTheme(ui: UiTokens): void {
+/**
+ * Writes every UI token of the theme onto the document root as a `--<key>` CSS custom property, and its scheme as the
+ * `color-scheme` that native controls follow.
+ */
+export function applyUiTheme({ scheme, ui }: Pick<(typeof THEMES)[number], "scheme" | "ui">): void {
+  document.documentElement.style.colorScheme = scheme;
   for (const [key, value] of Object.entries(ui)) {
     document.documentElement.style.setProperty(`--${key}`, value);
   }

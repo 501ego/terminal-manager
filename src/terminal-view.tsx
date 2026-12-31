@@ -17,6 +17,7 @@ import { hostPath, registerPathLinks } from "./path-links";
 import { isTextPath } from "./text-doc";
 import { osc52Text } from "./osc52";
 import { pasteText } from "./paste-text";
+import { sendCommittedText } from "./ime-input";
 import { createWriteQueue } from "./write-queue";
 import { noteOutput } from "./output-clock";
 import { watchPrompt } from "./shell-prompt";
@@ -578,6 +579,7 @@ export function TerminalPane({
       setShellReady(true);
     };
     const listeners: IDisposable[] = [
+      ...(IS_WINDOWS ? [] : [sendCommittedText(term)]),
       term.onTitleChange((raw) => {
         const title = dynamicTitle(raw);
         if (title !== null) onTitleRef.current(title);
