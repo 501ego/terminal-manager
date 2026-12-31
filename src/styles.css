@@ -1003,6 +1003,11 @@ input {
   outline-offset: -2px;
 }
 
+/* Outside the button: inside the red one the accent color barely shows. */
+.close-dialog-panel button:focus-visible {
+  outline-offset: 2px;
+}
+
 .ib-24 {
   width: 24px;
   height: 24px;
