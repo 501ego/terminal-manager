@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { logFailure } from "./terminal-view";
+import { logFailure } from "./app-log";
 import { Icon, Keys, type IconName } from "./icons";
 import { themeById, type ThemeId } from "./themes";
 

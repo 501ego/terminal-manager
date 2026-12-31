@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { NewFile } from "./patch";
-import { logFailure } from "./terminal-view";
+import { logFailure } from "./app-log";
 
 export interface GitChanges {
   files: number;

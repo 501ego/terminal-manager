@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { describeError, logFailure } from "./terminal-view";
+import { describeError, logFailure } from "./app-log";
 import { useFileChange } from "./file-watch";
 import { detectEol, lineStart, toEol, type Eol } from "./text-doc";
 

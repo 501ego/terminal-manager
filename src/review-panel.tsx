@@ -4,7 +4,7 @@ import { copyText } from "./clipboard";
 import { useGitDiff } from "./git-changes";
 import { Icon } from "./icons";
 import { addedFile, parsePatch, type FileChange } from "./patch";
-import { logFailure } from "./terminal-view";
+import { logFailure } from "./app-log";
 
 /** A file with more changed lines than this starts closed. */
 const MAX_OPEN_LINES = 400;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { homeDir } from "@tauri-apps/api/path";
-import { logFailure } from "./terminal-view";
+import { logFailure } from "./app-log";
 
 /** The home folder of the user, null until it is known. */
 export function useHome(): string | null {

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { logFailure } from "./terminal-view";
+import { logFailure } from "./app-log";
 
 /** Repeated clicks within this window open the folder once. */
 const OPEN_FOLDER_COOLDOWN_MS = 1500;

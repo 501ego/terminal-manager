@@ -1,4 +1,4 @@
-import { logLine } from "./terminal-view";
+import { logLine } from "./app-log";
 import { debugLog, recentTrail } from "./debug-log";
 
 /** Timer period of the event-loop watchdog. */

@@ -11,7 +11,7 @@ import { IS_WINDOWS } from "./platform";
 import { isBranchName, type PromptInfo } from "./prompt-info";
 import type { ChipName } from "./settings";
 import { shellWord } from "./shell-word";
-import { logFailure } from "./terminal-view";
+import { logFailure } from "./app-log";
 
 interface Branches {
   current: string | null;

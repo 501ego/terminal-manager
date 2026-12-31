@@ -6,7 +6,7 @@ import { ago, filterSessions, type ClaudeSession, type HistoryChip, type History
 import { abbreviateHome } from "./home-path";
 import { PaletteFooter } from "./command-palette";
 import { Icon } from "./icons";
-import { logFailure } from "./terminal-view";
+import { logFailure } from "./app-log";
 
 const MAX_ROWS = 50;
 const ID_PREFIX_LENGTH = 8;

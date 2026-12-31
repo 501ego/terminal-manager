@@ -2,27 +2,24 @@ import { useEffect, useReducer, useRef, useState, type CSSProperties } from "rea
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
-import { quietFor, settledTabs } from "./output-clock";
+import { quietFor } from "./output-clock";
 import { loadRendering } from "./rendering";
 import { debugLog, setDebugLog } from "./debug-log";
 import { answerRequest, type AgentRequest } from "./agent-requests";
+import { CLAUDE_QUIET_MS, useClaudeEvents } from "./claude-events";
+import { paletteItems, type PaletteContext } from "./palette-items";
 import {
   activeFolder,
-  canSplit,
   claudeWorking,
   displayTitle,
   formatDuration,
   fromSaved,
   groupOf,
   initialState,
-  isForeignSession,
   reducer,
   tabSignal,
   toSaved,
   type Action,
-  type ClaudeEventKind,
-  type ClaudeRecord,
   type Profile,
   type SidebarLayout,
   type State,
@@ -36,23 +33,26 @@ import { ProgressBar } from "./progress-bar";
 import { ReviewPanel } from "./review-panel";
 import { useGitChanges } from "./git-changes";
 import { claudeFile, shellPath } from "./shell-word";
-import { abbreviateHome, useHome } from "./home-path";
-import { describeError, logFailure, logLine, NOTICE_MS, paneActions, saveAllScrollback, TerminalPane } from "./terminal-view";
+import { useHome } from "./home-path";
+import { describeError, logFailure, logLine } from "./app-log";
+import { saveAllScrollback } from "./scrollback";
+import { NOTICE_MS, paneActions, TerminalPane } from "./terminal-view";
 import { MarkdownView } from "./markdown-view";
 import { saveTextFile, TextView } from "./text-view";
-import { isTextPath } from "./text-doc";
+import { openPath } from "./open-path";
 import { hostPath } from "./path-links";
+import { isTextPath } from "./text-doc";
 import { CloseDialog } from "./close-dialog";
 import { PromptDialog } from "./prompt-dialog";
 import { trapTab } from "./focus-trap";
 import { SettingsDialog } from "./settings-dialog";
 import { DEFAULT_SETTINGS, parseSettings, resolveProfile, zoomed, type Settings } from "./settings";
 import { windowShortcut, type WindowShortcut } from "./shortcuts";
-import { applyUiTheme, themeById, THEMES, type ThemeId } from "./themes";
-import { CommandPalette, type PaletteItem } from "./command-palette";
+import { applyUiTheme, themeById, type ThemeId } from "./themes";
+import { CommandPalette } from "./command-palette";
 import { HistoryDialog } from "./history-dialog";
 import { StatusBar } from "./status-bar";
-import { ago, canSwitchClaude, historyScopeOf, resumesInTab, switchMessage, type HistoryScope } from "./session-history";
+import { canSwitchClaude, historyScopeOf, resumesInTab, switchMessage, type HistoryScope } from "./session-history";
 import { layoutDividers, layoutRects, leaves, paneBeside, type Divider, type Rect } from "./pane-layout";
 
 const SAVE_DELAY_MS = 500;
@@ -60,34 +60,13 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 const FULL_RECT: Rect = { left: 0, top: 0, width: 100, height: 100 };
 const TAB_MENU_WIDTH = 252;
 const TAB_MENU_MARGIN = 8;
-const CLAUDE_POLL_MS = 1000;
 /** How often the app takes one request of Claude's tab tool: one at a time, so its shells never start in a burst. */
 const AGENT_POLL_MS = 1000;
-/** A stopped Claude turn counts as final once its terminal printed nothing for this long (a blocked Stop resumes the spinner at once). */
-const CLAUDE_QUIET_MS = 1500;
-const CLAUDE_SETTLE_POLL_MS = 500;
-/** How often the name of a running Claude session is re-read, so a `/rename` shows up. */
-const CLAUDE_TITLE_REFRESH_MS = 5000;
 /** Shorter commands never notify: the user is most likely still looking. */
 const NOTIFY_AFTER_MS = 10_000;
 /** How long the offer to reopen a closed tab stays on screen; the shortcut works after that too. */
 const CLOSED_NOTICE_MS = 6000;
 const WORKTREE_NAME = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|#\d{1,10})$/;
-
-/** A Claude Code hook event as `claude_events` returns it. */
-interface ClaudeHookEvent {
-  tab: string;
-  kind: ClaudeEventKind;
-  session: string | null;
-  background: number;
-  agents: number | null;
-  transcript: string | null;
-  ts: number;
-}
-
-function readClaudeTitle(transcript: string): Promise<string | null> {
-  return invoke<string | null>("claude_title", { transcript });
-}
 
 type DockSide = Extract<Action, { type: "dock" }>["side"];
 
@@ -408,81 +387,13 @@ export function App() {
     };
   }, []);
 
-  useEffect(() => {
-    const setTitle = (id: string, session: string, transcript: string): void => {
-      readClaudeTitle(transcript)
-        .then((title) => {
-          if (title !== null) dispatch({ type: "claudeTitle", id, session, title });
-        })
-        .catch(logFailure("claude_title"));
-    };
-    const flashTaskbar = (): void => {
-      if (document.hasFocus()) return;
-      getCurrentWindow().requestUserAttention(UserAttentionType.Informational).catch(logFailure("request_attention"));
-    };
-    // Tabs whose turn failed, or stopped with no subagent running, waiting for their terminal to go quiet (see `settledTabs`).
-    const stopped = new Set<string>();
-    // When the turn of Claude in each tab began, and how long it took once it stopped.
-    const began = new Map<string, number>();
-    const took = new Map<string, number>();
-    let polling = false;
-    const poll = window.setInterval(() => {
-      if (polling) return;
-      polling = true;
-      invoke<ClaudeHookEvent[]>("claude_events")
-        .then((events) => {
-          for (const event of events) {
-            const { tab: id, session, background, transcript, ts } = event;
-            const agents = event.agents ?? background;
-            // A question answered before this poll read it: Claude goes on with its turn, as after a prompt.
-            const answered = event.kind === "notify" && ts < (answeredAt.current.get(id) ?? 0);
-            const kind = answered ? "prompt" : event.kind;
-            const known = snapshot.current.state.tabs.find((tab) => tab.id === id);
-            debugLog(
-              "claude",
-              `event tab=${id} kind=${event.kind} answered=${answered} session=${session?.slice(0, 8) ?? "-"} bg=${background} agents=${agents} current=${known?.claudeSession?.slice(0, 8) ?? "-"} active=${known?.claudeActive === true} foreign=${known === undefined ? "unknown-tab" : isForeignSession(known, session)} age_ms=${Date.now() - ts}`,
-            );
-            dispatch({ type: "claudeEvent", id, kind, session, background, agents, transcript, at: ts });
-            if (event.kind === "prompt") began.set(id, ts);
-            else if (kind === "stop" || kind === "failure") took.set(id, ts - (began.get(id) ?? ts));
-            if ((kind === "stop" && agents === 0) || kind === "failure") stopped.add(id);
-            else stopped.delete(id);
-            if (kind === "notify") {
-              flashTaskbar();
-              notifyAway("claude", id, "Claude is waiting for your answer");
-            }
-            if (kind === "end" && session !== null) pruneClaude([session]);
-            if (session !== null && transcript !== null && kind !== "end") setTitle(id, session, transcript);
-          }
-        })
-        .catch(logFailure("claude_events"))
-        .finally(() => {
-          polling = false;
-        });
-    }, CLAUDE_POLL_MS);
-    const settle = window.setInterval(() => {
-      for (const id of settledTabs(stopped, CLAUDE_QUIET_MS)) {
-        debugLog("claude", `settled tab=${id} quiet_ms=${Math.round(quietFor(id))} focused=${document.hasFocus()}`);
-        stopped.delete(id);
-        dispatch({ type: "claudeSettled", id });
-        flashTaskbar();
-        const ms = took.get(id) ?? 0;
-        notifyAway("claude", id, ms > 0 ? `Claude finished after ${formatDuration(ms)}` : "Claude finished");
-      }
-    }, CLAUDE_SETTLE_POLL_MS);
-    const refresh = window.setInterval(() => {
-      for (const tab of snapshot.current.state.tabs) {
-        if (tab.claudeActive === true && tab.claudeSession !== null && tab.claudeTranscript) {
-          setTitle(tab.id, tab.claudeSession, tab.claudeTranscript);
-        }
-      }
-    }, CLAUDE_TITLE_REFRESH_MS);
-    return () => {
-      window.clearInterval(poll);
-      window.clearInterval(settle);
-      window.clearInterval(refresh);
-    };
-  }, []);
+  useClaudeEvents({
+    tabs: () => snapshot.current.state.tabs,
+    dispatch,
+    answeredAt: answeredAt.current,
+    notify: (id, text) => notifyAway("claude", id, text),
+    prune: pruneClaude,
+  });
 
   useEffect(() => {
     let polling = false;
@@ -749,71 +660,6 @@ export function App() {
     activeTab === undefined || activeTab.doc !== undefined || activeTab.cwd === null
       ? null
       : hostPath(activeTab.profile, activeTab.cwd);
-  const paletteItems = (): PaletteItem[] => {
-    const tabItems = sortedTabs.map((tab) => ({
-      label: displayTitle(tab),
-      group: "Tabs",
-      icon: tab.doc !== undefined ? ("file" as const) : tab.claudeActive === true ? ("claude" as const) : ("terminal" as const),
-      detail: tab.doc ?? ([tab.cwd === null ? null : abbreviateHome(tab.cwd, home), tab.branch].filter(Boolean).join(" · ") || undefined),
-      note: tab.id === activeId ? "current" : undefined,
-      run: () => dispatch({ type: "activate", id: tab.id }),
-    }));
-    const paneItems: PaletteItem[] = [];
-    if (activeId !== null) {
-      if (canSplit(state, activeId)) {
-        paneItems.push(
-          { label: "Split right", group: "This tab", icon: "splitRight", keys: "Alt+Shift+→", run: () => dispatch({ type: "split", id: activeId, dir: "row" }) },
-          { label: "Split down", group: "This tab", icon: "splitDown", keys: "Alt+Shift+↓", run: () => dispatch({ type: "split", id: activeId, dir: "column" }) },
-        );
-      }
-      if (shownGroup !== undefined) {
-        paneItems.push(
-          {
-            label: activeMaximized ? "Back to split view" : "Maximize pane",
-            group: "This tab",
-            icon: "maximize",
-            run: () => dispatch({ type: "maximize", id: activeId }),
-          },
-          { label: "Remove from split view", group: "This tab", icon: "undock", run: () => dispatch({ type: "undock", id: activeId }) },
-        );
-      }
-      const pane = paneActions.get(activeId);
-      if (pane !== undefined) {
-        paneItems.push(
-          { label: "Copy output of last command", group: "This tab", icon: "copy", keys: "Ctrl+Shift+O", run: pane.copyOutput },
-          { label: "Go to previous command", group: "This tab", icon: "up", keys: "Ctrl+Shift+PgUp", run: () => pane.jump(-1) },
-        );
-      }
-      paneItems.push(
-        { label: "Close tab", group: "This tab", icon: "close", keys: "Ctrl+Shift+W", run: () => guardedDispatch({ type: "close", id: activeId }) },
-        { label: "Rename tab", group: "This tab", icon: "pencil", keys: "F2", run: () => dispatch({ type: "renameStart", id: activeId }) },
-      );
-    }
-    return [
-      ...tabItems,
-      ...paneItems,
-      ...claudeItems(),
-      ...(state.closed?.length
-        ? [{ label: `Reopen closed tab: ${displayTitle(state.closed[state.closed.length - 1].tab)}`, group: "App", icon: "reopen" as const, keys: "Ctrl+Shift+T", run: () => dispatch({ type: "reopen" }) }]
-        : []),
-      { label: reviewOpen ? "Hide changes" : "View changes", group: "App", icon: "changes", keys: "Ctrl+Shift+G", run: () => setReviewOpen(!reviewOpen) },
-      { label: "Settings", group: "App", icon: "settings", keys: "Ctrl+,", run: () => setSettingsOpen(true) },
-      { label: "Session history", group: "App", icon: "history", keys: "Ctrl+Shift+H", run: () => setHistoryScope(historyScopeOf(activeTab)) },
-      ...profiles.map(([profile, label]) => ({
-        label: `New tab: ${label}`,
-        group: "App",
-        icon: "plus" as const,
-        run: () => addTab(profile, label),
-      })),
-      ...THEMES.map((theme) => ({
-        label: `Theme: ${theme.label}`,
-        group: "Themes",
-        icon: "palette" as const,
-        theme: theme.id,
-        run: () => changeSettings({ ...settings, [ownSettings === settings ? "theme" : "lightTheme"]: theme.id }),
-      })),
-    ];
-  };
   // Resumes Claude session `session` in `tab`: in place when its shell is idle; with Claude or another command running
   // there, asks whether to open it in a new tab or switch the running Claude to it.
   const resumeInTab = (tab: Tab, session: string): void => {
@@ -837,43 +683,23 @@ export function App() {
         ask(true);
       });
   };
-  // Resume a past session of the active tab (see `resumeInTab`), and start Claude in a new git worktree.
-  const claudeItems = (): PaletteItem[] => {
-    const tab = activeTab;
-    if (tab === undefined || tab.doc !== undefined || tab.profile.startsWith("wsl:")) {
-      return [];
-    }
-    const now = Date.now();
-    const current: ClaudeRecord[] =
-      tab.claudeSession !== null && tab.claudeActive !== true ? [{ id: tab.claudeSession, title: tab.claudeTitle ?? null, at: 0 }] : [];
-    const resumeItems = [...current, ...tab.claudeHistory].map((record) => ({
-      label: `Resume Claude: ${record.title ?? record.id.slice(0, 8)}`,
-      group: "Claude",
-      icon: "claude" as const,
-      note: record.at > 0 ? ago(record.at, now) : undefined,
-      run: () => resumeInTab(tab, record.id),
-    }));
-    const worktree = tab.cwd === null ? [] : [{ label: "New Claude tab in worktree…", group: "Claude", icon: "branch" as const, run: () => setWorktreeFor(tab) }];
-    return [...resumeItems, ...worktree];
-  };
+  const paletteContext = (): PaletteContext => ({
+    state,
+    profiles,
+    home,
+    pane: activeId === null ? undefined : paneActions.get(activeId),
+    reviewOpen,
+    dispatch: guardedDispatch,
+    resume: resumeInTab,
+    newWorktree: setWorktreeFor,
+    toggleReview: () => setReviewOpen(!reviewOpen),
+    openSettings: () => setSettingsOpen(true),
+    openHistory: () => setHistoryScope(historyScopeOf(activeTab)),
+    setTheme: (theme) => changeSettings({ ...settings, [ownSettings === settings ? "theme" : "lightTheme"]: theme }),
+  });
   const openPaletteFile = (rel: string, listedCwd: string) => {
-    invoke<string | null>("resolve_path", { path: rel, cwd: listedCwd })
-      .then((abs) => {
-        if (abs === null || activeId === null) return;
-        const openInEditor = (): void => {
-          invoke("open_in_editor", { path: abs, line: 1, col: 1 }).catch(logFailure("open_in_editor"));
-        };
-        if (abs.toLowerCase().endsWith(".md")) {
-          dispatch({ type: "openDoc", sourceId: activeId, path: abs });
-        } else if (isTextPath(abs)) {
-          invoke<string>("read_text", { path: abs })
-            .then(() => dispatch({ type: "openDoc", sourceId: activeId, path: abs }))
-            .catch(openInEditor);
-        } else {
-          openInEditor();
-        }
-      })
-      .catch(logFailure("resolve_path"));
+    if (activeId === null) return;
+    openPath(rel, listedCwd, (path) => dispatch({ type: "openDoc", sourceId: activeId, path })).catch(logFailure("resolve_path"));
   };
 
   return (
@@ -1202,7 +1028,7 @@ export function App() {
       )}
       {paletteOpen && (
         <CommandPalette
-          items={paletteItems()}
+          items={paletteItems(paletteContext())}
           cwd={paletteCwd}
           onOpenFile={openPaletteFile}
           onPreview={setTriedTheme}

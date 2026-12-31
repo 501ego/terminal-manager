@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "r
 import { invoke } from "@tauri-apps/api/core";
 import { marked } from "marked";
 import DOMPurify from "dompurify";
-import { describeError, logFailure } from "./terminal-view";
+import { describeError, logFailure } from "./app-log";
 import { useFileChange } from "./file-watch";
 
 const SANITIZE_CONFIG = {

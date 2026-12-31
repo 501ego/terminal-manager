@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { getIdentifier, getVersion } from "@tauri-apps/api/app";
 import { formatDuration, type Profile } from "./tab-state";
-import { logFailure } from "./terminal-view";
+import { logFailure } from "./app-log";
 import { hostPath } from "./path-links";
 import { abbreviateHome, useHome } from "./home-path";
 import { ChangesButton, VIEW_CHANGES } from "./changes-button";
