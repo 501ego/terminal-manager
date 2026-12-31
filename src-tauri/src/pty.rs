@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, SyncSender};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,6 +18,52 @@ const FLUSH_MIN: usize = 4096;
 const CAP: usize = 65536;
 const IDLE: Duration = Duration::from_millis(5);
 const MAIN_WINDOW: &str = "main";
+/// Chunks read from a terminal that may wait for the window; past them the terminal is not read, and its program waits.
+const READ_AHEAD: usize = 16;
+/// Most output the window may hold without having drawn it (see `Backlog`).
+const BACKLOG_MAX: usize = 1024 * 1024;
+
+#[derive(Default)]
+struct Held {
+    bytes: usize,
+    ended: bool,
+}
+
+/// The output sent to the window that it has not drawn yet. A program that prints faster than the window draws would
+/// otherwise fill the memory, and go on scrolling long after it ended.
+#[derive(Default)]
+struct Backlog {
+    held: Mutex<Held>,
+    changed: Condvar,
+}
+
+impl Backlog {
+    fn held(&self) -> MutexGuard<'_, Held> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts `sent` more bytes, once the window holds no more than `BACKLOG_MAX` or the session ended.
+    fn add(&self, sent: usize) {
+        let mut held = self.held();
+        while held.bytes > BACKLOG_MAX && !held.ended {
+            held = self.changed.wait(held).unwrap_or_else(PoisonError::into_inner);
+        }
+        held.bytes += sent;
+    }
+
+    fn drawn(&self, bytes: usize) {
+        let mut held = self.held();
+        held.bytes = held.bytes.saturating_sub(bytes);
+        self.changed.notify_one();
+    }
+
+    /// The shell ended or its tab was closed: the little that is left to send waits for nothing.
+    fn end(&self) {
+        self.held().ended = true;
+        self.changed.notify_one();
+    }
+}
+
 /// Prompt hook: reports the exit code, the cwd and the branch. On its first run it defines `__tm_title`
 /// and wraps `cd`, `pushd` and `popd` (each unless the user already defined that function) so a
 /// directory change mid-line (`cd X && claude`) is reported at once. Only directory changes pay for it,
@@ -53,6 +99,7 @@ struct Session {
     killer: Box<dyn ChildKiller + Send + Sync>,
     /// Set when the tab is closed, by the user or because its shell ended with 0 (see `read_loop`).
     closed: Arc<AtomicBool>,
+    backlog: Arc<Backlog>,
     /// The shell profile it runs.
     profile: String,
 }
@@ -108,7 +155,7 @@ fn take_ready(buf: &mut Vec<u8>, idle: bool) -> Option<Vec<u8>> {
 
 /// Sends what the terminal prints to `tx` until the terminal ends. Once the tab is `closed`, it only drains it: on Linux
 /// a program the user detached lives on, and its output has nowhere to be shown.
-fn read_loop(mut reader: impl Read, tx: Sender<Vec<u8>>, closed: &AtomicBool) {
+fn read_loop(mut reader: impl Read, tx: SyncSender<Vec<u8>>, closed: &AtomicBool) {
     let mut chunk = vec![0u8; READ_BUF];
     loop {
         match reader.read(&mut chunk) {
@@ -127,7 +174,7 @@ fn read_loop(mut reader: impl Read, tx: Sender<Vec<u8>>, closed: &AtomicBool) {
     }
 }
 
-fn flush_loop(rx: Receiver<Vec<u8>>, on_output: Channel<InvokeResponseBody>) {
+fn flush_loop(rx: Receiver<Vec<u8>>, on_output: Channel<InvokeResponseBody>, backlog: &Backlog) {
     let mut buf = Vec::new();
     loop {
         let received = if buf.is_empty() {
@@ -144,6 +191,7 @@ fn flush_loop(rx: Receiver<Vec<u8>>, on_output: Channel<InvokeResponseBody>) {
             Err(RecvTimeoutError::Disconnected) => (true, false),
         };
         while let Some(chunk) = take_ready(&mut buf, idle) {
+            backlog.add(chunk.len());
             let started = Instant::now();
             let sent = on_output.send(InvokeResponseBody::Raw(chunk));
             applog::note_wait("pty", "output send to the webview (webview slow to take output)", started.elapsed(), SLOW_PTY_WAIT);
@@ -180,7 +228,14 @@ fn wait_loop(mut child: Box<dyn Child + Send + Sync>, id: u32, app: AppHandle, o
     let removed = app
         .state::<Sessions>()
         .lock()
-        .map(|mut map| map.remove(&id).map(|session| session.closed.store(closes_tab, Ordering::Relaxed)).is_some())
+        .map(|mut map| {
+            map.remove(&id)
+                .map(|session| {
+                    session.closed.store(closes_tab, Ordering::Relaxed);
+                    session.backlog.end();
+                })
+                .is_some()
+        })
         .unwrap_or(false);
     if !removed {
         return;
@@ -443,11 +498,13 @@ pub fn pty_spawn(
         }
     }
 
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::sync_channel(READ_AHEAD);
     let closed = Arc::new(AtomicBool::new(false));
+    let backlog = Arc::new(Backlog::default());
     let tab_closed = Arc::clone(&closed);
     thread::spawn(move || read_loop(reader, tx, &tab_closed));
-    thread::spawn(move || flush_loop(rx, on_output));
+    let held = Arc::clone(&backlog);
+    thread::spawn(move || flush_loop(rx, on_output, &held));
 
     let id = sessions.next.fetch_add(1, Ordering::Relaxed);
     let (input, queue) = mpsc::channel();
@@ -460,6 +517,7 @@ pub fn pty_spawn(
             input,
             killer,
             closed,
+            backlog,
             profile: profile.clone(),
         },
     );
@@ -557,6 +615,15 @@ pub fn claude_named(
     type_claude(&app, &sessions, id, like.as_deref(), &format!("-n \"{name}\""))
 }
 
+/// The window drew `bytes` of the output of session `id` (see `Backlog`). A session that ended waits for nothing.
+#[tauri::command]
+pub fn pty_ack(id: u32, bytes: usize, sessions: State<'_, Sessions>) -> Result<(), String> {
+    if let Some(session) = sessions.lock()?.get(&id) {
+        session.backlog.drawn(bytes);
+    }
+    Ok(())
+}
+
 /// Resizes the PTY of session `id` to `cols` x `rows`.
 #[tauri::command]
 pub fn pty_resize(id: u32, cols: u16, rows: u16, sessions: State<'_, Sessions>) -> Result<(), String> {
@@ -573,6 +640,7 @@ pub fn pty_resize(id: u32, cols: u16, rows: u16, sessions: State<'_, Sessions>) 
 pub fn pty_kill(id: u32, sessions: State<'_, Sessions>) -> Result<(), String> {
     let mut session = sessions.lock()?.remove(&id).ok_or_else(|| missing(id))?;
     session.closed.store(true, Ordering::Relaxed);
+    session.backlog.end();
     // portable-pty 0.9.0's Windows killer inverts TerminateProcess's result (Err on success),
     // so the result carries no signal; the app's kill-on-close job still reaps a survivor.
     // On Linux it is a SIGHUP, which bash passes to its jobs.
@@ -596,20 +664,40 @@ pub(crate) fn end_shells(sessions: &Sessions) {
 #[cfg(test)]
 mod tests {
     use super::{
-        debug_log_on, describe_input, follow_debug_setting, is_mouse_noise, newest_half, read_loop, take_ready, CAP,
-        FLUSH_MIN, INPUT_DIAG_ON,
+        debug_log_on, describe_input, follow_debug_setting, is_mouse_noise, newest_half, read_loop, take_ready, Backlog,
+        BACKLOG_MAX, CAP, FLUSH_MIN, INPUT_DIAG_ON,
     };
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::mpsc;
+    use std::sync::{mpsc, Arc};
+    use std::thread;
+    use std::time::Duration;
 
     #[test]
     fn read_loop_sends_the_output_only_while_the_tab_is_open() {
         for (closed, expected) in [(false, vec![b"text".to_vec()]), (true, Vec::new())] {
-            let (tx, rx) = mpsc::channel();
+            let (tx, rx) = mpsc::sync_channel(1);
 
             read_loop(&b"text"[..], tx, &AtomicBool::new(closed));
 
             assert_eq!(rx.iter().collect::<Vec<_>>(), expected, "closed={closed}");
+        }
+    }
+
+    #[test]
+    fn output_waits_while_the_window_holds_too_much_of_it() {
+        for release in [|backlog: &Backlog| backlog.drawn(1), Backlog::end] {
+            let backlog = Arc::new(Backlog::default());
+            backlog.add(BACKLOG_MAX + 1);
+            let (tx, rx) = mpsc::channel();
+            let sender = Arc::clone(&backlog);
+            thread::spawn(move || {
+                sender.add(1);
+                tx.send(()).unwrap();
+            });
+
+            assert!(rx.recv_timeout(Duration::from_millis(50)).is_err(), "sent more than the window can hold");
+            release(&backlog);
+            assert!(rx.recv_timeout(Duration::from_secs(10)).is_ok(), "never went on");
         }
     }
 

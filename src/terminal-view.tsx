@@ -64,6 +64,8 @@ interface GhostRow {
 }
 
 const SAVE_INTERVAL_MS = 30_000;
+/** How much drawn output is reported at a time to the backend, which stops reading a terminal the window cannot keep up with. */
+const ACK_BYTES = 128 * 1024;
 const SUGGEST_DEBOUNCE_MS = 30;
 const LIST_DEBOUNCE_MS = 100;
 const MAX_HISTORY_ITEMS = 6;
@@ -1400,13 +1402,21 @@ export function TerminalPane({
     // Tauri delivers a message as `number[]` instead of an ArrayBuffer once its IPC fell back to postMessage. A throw
     // here would stop the Channel from delivering any later message to this tab, so it is caught and logged once.
     let outputFailureLogged = false;
+    let drawn = 0;
+    const ack = (bytes: number): void => {
+      drawn += bytes;
+      const id = sessionRef.current;
+      if (drawn < ACK_BYTES || id === null) return;
+      invoke("pty_ack", { id, bytes: drawn }).catch(logFailure("pty_ack"));
+      drawn = 0;
+    };
     const onOutput = new Channel<ArrayBuffer | number[]>((payload) => {
       if (disposed) return;
       try {
         const bytes = new Uint8Array(payload);
         dirty = true;
         noteOutput(tab);
-        term.write(bytes);
+        term.write(bytes, () => ack(bytes.length));
         if (!visibleRef.current && !activityRef.current && hasPrintableOutput(outputDecoder.decode(bytes))) {
           activityRef.current = true;
           onActivityRef.current();
