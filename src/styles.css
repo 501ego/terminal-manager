@@ -1561,10 +1561,10 @@ button.changes-button:hover {
   overflow-y: auto;
 }
 
-/* The icon and the sign of a tab are as tall as its two lines of text. */
+/* The icon and the sign of a tab go from the top of its title to the foot of its detail. */
 .sidebar.detailed {
   --row-h: calc(var(--ui-font) * 44 / 13);
-  --icon: calc(var(--ui-font) * 30 / 13);
+  --icon: calc(var(--ui-font) * 2);
 }
 
 .sidebar.collapsed {
