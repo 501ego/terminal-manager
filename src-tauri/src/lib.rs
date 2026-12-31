@@ -81,6 +81,7 @@ pub fn run() {
                         }
                         persist::prune_pastes_in_background(dir.clone());
                         claude::install_hook(&dir);
+                        claude::register_hook(&dir);
                         agent::install_tool(&dir);
                     }
                     Err(e) => eprintln!("creating log dir {} failed: {e}", dir.display()),

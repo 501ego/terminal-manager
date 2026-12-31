@@ -1,6 +1,6 @@
 [package]
 name = "terminal-manager"
-version = "1.0.41"
+version = "1.0.42"
 edition = "2021"
 
 [lib]
@@ -15,7 +15,8 @@ tauri = { version = "2", features = [] }
 portable-pty = "0.9.0"
 tauri-plugin-window-state = "2.4.1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# preserve_order: the Claude Code settings are written back in the order the user has them.
+serde_json = { version = "1", features = ["preserve_order"] }
 tauri-plugin-single-instance = "2"
 
 [target.'cfg(unix)'.dependencies]

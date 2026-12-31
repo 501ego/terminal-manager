@@ -11,6 +11,7 @@ use std::thread;
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
 use tauri::AppHandle;
 
 use crate::{applog, persist, platform};
@@ -18,6 +19,9 @@ use crate::{applog, persist, platform};
 /// Hook script source, written to the app data dir so the settings entry keeps a fixed path.
 const HOOK_SCRIPT: &str = include_str!("claude-hook.mjs");
 const HOOK_FILE: &str = "claude-hook.mjs";
+/// The Claude Code events the hook script handles.
+const HOOK_EVENTS: [&str; 7] =
+    ["SessionStart", "UserPromptSubmit", "Stop", "StopFailure", "Interrupt", "SessionEnd", "Notification"];
 const EVENTS_DIR: &str = "claude-events";
 /// Transcript tail scanned for the session name; title records are re-appended often.
 const TITLE_TAIL_BYTES: u64 = 256 * 1024;
@@ -96,6 +100,96 @@ pub(crate) fn install_hook(root: &Path) {
     if let Err(e) = persist::atomic_write(&path, HOOK_SCRIPT) {
         applog::report("ERROR", "claude", &format!("installing the hook script failed: {e}"));
     }
+}
+
+/// Adds the hook script in `root` to the user settings of every Claude Code profile in the home folder, for the events
+/// where it is missing. A settings file that is not understood is reported and left as it is.
+pub(crate) fn register_hook(root: &Path) {
+    let script = root.join(HOOK_FILE);
+    if !script.is_file() {
+        return;
+    }
+    for dir in std::env::home_dir().map(|home| profile_dirs(&home)).unwrap_or_default() {
+        let path = dir.join("settings.json");
+        match register_hook_in(&path, &script) {
+            Ok(true) => applog::write("INFO", "claude", &format!("hook registered in {}", path.display())),
+            Ok(false) => {}
+            Err(e) => applog::report("WARN", "claude", &format!("hook not registered in {}: {e}", path.display())),
+        }
+    }
+}
+
+/// The Claude Code config folders in `home`: `.claude`, and any `.claude-<name>` that `CLAUDE_CONFIG_DIR` has pointed to,
+/// told from the folders of other tools by its `projects` folder.
+fn profile_dirs(home: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = fs::read_dir(home) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| {
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            name == ".claude" || name.starts_with(".claude-")
+        })
+        .map(|entry| entry.path())
+        .filter(|dir| dir.join("projects").is_dir())
+        .collect()
+}
+
+/// Registers `script` in the settings file `path`; whether that changed it.
+fn register_hook_in(path: &Path, script: &Path) -> Result<bool, String> {
+    let current = match fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e.to_string()),
+    };
+    let Some(text) = with_hook(current.as_deref().unwrap_or("{}"), script)? else {
+        return Ok(false);
+    };
+    if current.is_some() {
+        platform::save_text(path, &text)?;
+    } else {
+        persist::atomic_write(path, &text)?;
+    }
+    Ok(true)
+}
+
+/// The Claude Code `settings` with the hook `script` added to the `HOOK_EVENTS` that do not run one yet; `None` when all
+/// do. An entry that runs another copy of the script counts, as the script writes where the tab tells it to.
+fn with_hook(settings: &str, script: &Path) -> Result<Option<String>, String> {
+    let mut doc: Value = serde_json::from_str(settings).map_err(|e| e.to_string())?;
+    let hooks = doc
+        .as_object_mut()
+        .ok_or("not a JSON object")?
+        .entry("hooks")
+        .or_insert_with(|| Value::Object(Map::new()))
+        .as_object_mut()
+        .ok_or("`hooks` is not an object")?;
+    // Claude Code runs hooks in Git Bash on Windows, where a backslash escapes.
+    let command = format!("node \"{}\"", script.display().to_string().replace('\\', "/"));
+    let mut changed = false;
+    for event in HOOK_EVENTS {
+        let groups = hooks
+            .entry(event)
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or_else(|| format!("`hooks.{event}` is not a list"))?;
+        let registered = groups
+            .iter()
+            .filter_map(|group| group.get("hooks")?.as_array())
+            .flatten()
+            .any(|hook| hook.to_string().contains(HOOK_FILE));
+        if !registered {
+            groups.push(json!({ "hooks": [{ "type": "command", "command": command }] }));
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(None);
+    }
+    let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
+    Ok(Some(format!("{text}\n")))
 }
 
 /// Parses one event file; `None` for anything malformed, so a bad file can never reach the UI.
@@ -538,6 +632,55 @@ mod tests {
         assert_eq!(hook_version("// Claude Code hook installed by Terminal Manager"), 0);
         assert_eq!(hook_version(""), 0);
         assert!(hook_version(HOOK_SCRIPT) >= 2);
+    }
+
+    #[test]
+    fn with_hook_adds_every_event_after_what_the_user_has_and_then_changes_nothing() {
+        let script = Path::new("/data/my app/claude-hook.mjs");
+        let settings = r#"{"zeta":1,"hooks":{"Stop":[{"hooks":[{"type":"command","command":"beep"}]}]},"alfa":2}"#;
+
+        let actual = with_hook(settings, script).expect("valid settings").expect("a change");
+
+        let doc: Value = serde_json::from_str(&actual).expect("valid JSON");
+        assert_eq!(doc.as_object().unwrap().keys().collect::<Vec<_>>(), ["zeta", "hooks", "alfa"]);
+        assert_eq!(doc["hooks"]["Stop"][0]["hooks"][0]["command"], "beep");
+        assert_eq!(doc["hooks"]["Stop"][1]["hooks"][0]["command"], r#"node "/data/my app/claude-hook.mjs""#);
+        for event in HOOK_EVENTS {
+            let groups = doc["hooks"][event].as_array().unwrap();
+            assert_eq!(groups.len(), if event == "Stop" { 2 } else { 1 }, "{event}");
+        }
+        assert_eq!(with_hook(&actual, script), Ok(None));
+        assert_eq!(with_hook(&actual, Path::new("/other/claude-hook.mjs")), Ok(None));
+    }
+
+    #[test]
+    fn with_hook_refuses_settings_it_does_not_understand() {
+        for settings in ["", "not json", "[]", r#"{"hooks":[]}"#, r#"{"hooks":{"Stop":{}}}"#] {
+            assert!(with_hook(settings, Path::new("/data/claude-hook.mjs")).is_err(), "{settings}");
+        }
+    }
+
+    #[test]
+    fn register_hook_in_creates_or_updates_the_settings_of_each_profile() {
+        let home = std::env::temp_dir().join(format!("tm-profiles-test-{}", std::process::id()));
+        for dir in [".claude/projects", ".claude-work/projects", ".claude-other-tool", "claude/projects"] {
+            fs::create_dir_all(home.join(dir)).expect("create a folder");
+        }
+        fs::write(home.join(".claude/settings.json"), r#"{"model":"opus"}"#).expect("write settings");
+        let script = home.join(HOOK_FILE);
+
+        let mut dirs = profile_dirs(&home);
+        dirs.sort();
+        assert_eq!(dirs, [home.join(".claude"), home.join(".claude-work")]);
+        for dir in &dirs {
+            let path = dir.join("settings.json");
+            assert_eq!(register_hook_in(&path, &script), Ok(true));
+            assert_eq!(register_hook_in(&path, &script), Ok(false));
+        }
+
+        let kept = fs::read_to_string(home.join(".claude/settings.json")).expect("read settings");
+        let _ = fs::remove_dir_all(&home);
+        assert!(kept.starts_with("{\n  \"model\": \"opus\",\n  \"hooks\""), "{kept}");
     }
 
     #[test]
