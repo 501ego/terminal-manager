@@ -374,7 +374,7 @@ function handleShortcut(
   }
   if (isPlainCtrl(event, "k") || isPlainCtrl(event, "t")) return false;
   if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "h") return false;
-  if (event.ctrlKey && !event.altKey && !event.metaKey && event.key === "Tab") return false;
+  if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "Tab") return false;
   return true;
 }
 

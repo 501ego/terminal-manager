@@ -13,7 +13,7 @@ afterEach(() => {
 /** Presses Tab with `from` focused; returns the id then focused and whether the browser would still move the focus. */
 function tab(from: string, shiftKey = false): [string | undefined, boolean] {
   document.getElementById(from)?.focus();
-  const moves = window.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", shiftKey, cancelable: true }));
+  const moves = window.dispatchEvent(new KeyboardEvent("keydown", { key: shiftKey ? "Unidentified" : "Tab", code: "Tab", shiftKey, cancelable: true }));
   return [document.activeElement?.id, moves];
 }
 

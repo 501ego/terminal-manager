@@ -2,7 +2,8 @@ const FOCUSABLE = "button, input, select, textarea, [href], [tabindex]";
 
 /** Keeps Tab and Shift+Tab inside the topmost open modal, the last one in the document; does nothing with none open. */
 export function trapTab(event: KeyboardEvent): void {
-  if (event.key !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) return;
+  // Not `key`, which WebKitGTK leaves unidentified for Shift+Tab.
+  if (event.code !== "Tab" || event.ctrlKey || event.altKey || event.metaKey) return;
   const modal = [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].at(-1);
   if (modal === undefined) return;
   const stops = [...modal.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(

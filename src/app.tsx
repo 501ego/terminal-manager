@@ -465,7 +465,8 @@ export function App() {
   useEffect(() => {
     const activeId = state.activeId;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.ctrlKey && !event.altKey && !event.metaKey && event.key === "Tab") {
+      // Not `key`, which WebKitGTK leaves unidentified for Shift+Tab.
+      if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "Tab") {
         event.preventDefault();
         const next = cycledTab(state, activeId, event.shiftKey ? -1 : 1);
         if (next !== null) dispatch({ type: "activate", id: next });
