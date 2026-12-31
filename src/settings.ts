@@ -7,6 +7,9 @@ export const SEPARATOR_STYLES = ["off", "left", "center", "right"] as const;
 /** One entry of `SEPARATOR_STYLES`. */
 export type SeparatorStyle = (typeof SEPARATOR_STYLES)[number];
 
+/** What may show a desktop notification: nothing, long commands, or also a Claude that waits or finished. */
+export const NOTIFY_LEVELS = ["off", "commands", "all"] as const;
+
 /** User preferences persisted in `settings.json`. */
 export type Settings = {
   defaultProfile: string | null;
@@ -21,6 +24,8 @@ export type Settings = {
   /** Where the short line colored by the exit code is drawn below each finished command (bash only), or off. */
   commandSeparator: SeparatorStyle;
   theme: ThemeId;
+  /** What shows a desktop notification while the window is not in front. */
+  notify: (typeof NOTIFY_LEVELS)[number];
   /** Writes a verbose trace (suggestions, shell markers, Claude events, paste) to `debug.log`; for diagnosing bugs. */
   debugLog: boolean;
 };
@@ -38,6 +43,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmClose: true,
   commandSeparator: "left",
   theme: "one-half-dark",
+  notify: "all",
   debugLog: false,
 };
 
@@ -123,6 +129,7 @@ export function parseSettings(raw: string | null): Settings {
       THEMES.map((theme) => theme.id),
       DEFAULT_SETTINGS.theme,
     ),
+    notify: oneOf(doc.notify, NOTIFY_LEVELS, DEFAULT_SETTINGS.notify),
     debugLog: booleanOr(doc.debugLog, DEFAULT_SETTINGS.debugLog),
   };
 }

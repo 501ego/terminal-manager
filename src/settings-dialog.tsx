@@ -106,6 +106,14 @@ export function SettingsDialog({
             <Toggle label="Confirm multi-line paste" checked={settings.confirmMultilinePaste} onChange={(value) => update("confirmMultilinePaste", value)} />
             <Toggle label="Confirm before closing window" checked={settings.confirmClose} onChange={(value) => update("confirmClose", value)} />
           </Group>
+          <Group title="Notifications">
+            <Choice
+              label="Notify when in another window"
+              value={settings.notify}
+              options={[["off", "never"], ["commands", "long commands"], ["all", "commands and Claude"]]}
+              onChange={(value) => update("notify", value)}
+            />
+          </Group>
           <Group title="Diagnostics">
             <Toggle
               label="Debug log"

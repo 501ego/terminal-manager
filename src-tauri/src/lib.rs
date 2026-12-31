@@ -5,6 +5,7 @@ use tauri::{Emitter, Manager, State, WindowEvent};
 mod agent;
 mod applog;
 mod claude;
+mod notify;
 mod paths;
 mod persist;
 #[cfg_attr(windows, path = "platform/windows.rs")]
@@ -181,6 +182,7 @@ pub fn run() {
             applog::debug_log,
             applog::app_ready,
             close_guard_arm,
+            notify::notify,
             copy_text
         ]))
         .build(tauri::generate_context!())

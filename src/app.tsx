@@ -9,6 +9,7 @@ import {
   canSplit,
   claudeWorking,
   displayTitle,
+  formatDuration,
   fromSaved,
   groupOf,
   initialState,
@@ -57,6 +58,8 @@ const CLAUDE_QUIET_MS = 1500;
 const CLAUDE_SETTLE_POLL_MS = 500;
 /** How often the name of a running Claude session is re-read, so a `/rename` shows up. */
 const CLAUDE_TITLE_REFRESH_MS = 5000;
+/** Shorter commands never notify: the user is most likely still looking. */
+const NOTIFY_AFTER_MS = 10_000;
 const WORKTREE_NAME = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|#\d{1,10})$/;
 
 /** A Claude Code hook event as `claude_events` returns it. */
@@ -190,6 +193,28 @@ export function App() {
   useEffect(() => {
     window.addEventListener("keydown", trapTab, true);
     return () => window.removeEventListener("keydown", trapTab, true);
+  }, []);
+  /** Tells the user about tab `id` through the desktop when the window is not in front. */
+  const notifyAway = (level: "commands" | "claude", id: string, text: string): void => {
+    const allowed = settingsRef.current.notify;
+    if (document.hasFocus() || allowed === "off" || (level === "claude" && allowed !== "all")) return;
+    const tab = snapshot.current.state.tabs.find((candidate) => candidate.id === id);
+    if (tab === undefined) return;
+    invoke("notify", { tab: id, title: displayTitle(tab), body: text }).catch(logFailure("notify"));
+  };
+  useEffect(() => {
+    let stop: UnlistenFn | null = null;
+    let disposed = false;
+    listen<string>("notification-open", ({ payload }) => dispatch({ type: "activate", id: payload }))
+      .then((unlisten) => {
+        if (disposed) unlisten();
+        else stop = unlisten;
+      })
+      .catch(logFailure("notification_open"));
+    return () => {
+      disposed = true;
+      stop?.();
+    };
   }, []);
   const started = useRef(false);
   // When a key that answers a prompt of Claude was last typed in each tab.
@@ -343,7 +368,10 @@ export function App() {
             dispatch({ type: "claudeEvent", id, kind, session, background, transcript, at: ts });
             if ((kind === "stop" && background === 0) || kind === "failure") stopped.add(id);
             else stopped.delete(id);
-            if (kind === "notify") flashTaskbar();
+            if (kind === "notify") {
+              flashTaskbar();
+              notifyAway("claude", id, "Claude is waiting for your answer");
+            }
             if (kind === "end" && session !== null) pruneClaude([session]);
             if (session !== null && transcript !== null && kind !== "end") setTitle(id, session, transcript);
           }
@@ -359,6 +387,7 @@ export function App() {
         stopped.delete(id);
         dispatch({ type: "claudeSettled", id });
         flashTaskbar();
+        notifyAway("claude", id, "Claude finished");
       }
     }, CLAUDE_SETTLE_POLL_MS);
     const refresh = window.setInterval(() => {
@@ -815,7 +844,14 @@ export function App() {
                       settings={settings}
                       resumeSlot={resumeSlot}
                       onExit={(code) => dispatch(code === 0 ? { type: "close", id: tab.id } : { type: "fail", id: tab.id })}
-                      onCommand={(exit, durationMs) => dispatch({ type: "command", id: tab.id, exit, durationMs })}
+                      onCommand={(exit, durationMs) => {
+                        dispatch({ type: "command", id: tab.id, exit, durationMs });
+                        // Leaving Claude also ends a command, and Claude has its own notices.
+                        if (durationMs >= NOTIFY_AFTER_MS && tab.claudeActive !== true) {
+                          const result = exit === 0 ? "Command finished" : `Command failed (exit ${exit})`;
+                          notifyAway("commands", tab.id, `${result} after ${formatDuration(durationMs)}`);
+                        }
+                      }}
                       onCommandStart={() => dispatch({ type: "commandStart", id: tab.id })}
                       onActivity={() => dispatch({ type: "unread", id: tab.id })}
                       onAnswerKey={() => {
