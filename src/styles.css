@@ -1091,7 +1091,7 @@ input {
 .tab-row.attention,
 .section-header.attention,
 .strip-badge.attention {
-  animation: attention-blink 1s ease-in-out infinite;
+  animation: attention-blink 1.2s steps(6) infinite;
 }
 
 .tab-row.selected {
@@ -1241,7 +1241,7 @@ input {
   margin: 0 -1px;
 }
 
-/* Claude Code is working in the tab. Only `transform` is animated: the ring turns without repainting. */
+/* Claude Code is working in the tab. In steps: with no GPU each frame repaints the window, and 60 a second took whole cores. */
 @keyframes working-spin {
   to {
     transform: rotate(360deg);
@@ -1253,7 +1253,7 @@ input {
   border: 1.5px solid var(--accent);
   border-top-color: transparent;
   border-radius: 50%;
-  animation: working-spin 1s linear infinite;
+  animation: working-spin 1.2s steps(8) infinite;
 }
 
 .tab-menu,

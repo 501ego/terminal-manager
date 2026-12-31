@@ -63,6 +63,7 @@ interface ClaudeHookEvent {
   kind: ClaudeEventKind;
   session: string | null;
   background: number;
+  agents: number | null;
   transcript: string | null;
   ts: number;
 }
@@ -329,16 +330,17 @@ export function App() {
         .then((events) => {
           for (const event of events) {
             const { tab: id, session, background, transcript, ts } = event;
+            const agents = event.agents ?? background;
             // A question answered before this poll read it: Claude goes on with its turn, as after a prompt.
             const answered = event.kind === "notify" && ts < (answeredAt.current.get(id) ?? 0);
             const kind = answered ? "prompt" : event.kind;
             const known = snapshot.current.state.tabs.find((tab) => tab.id === id);
             debugLog(
               "claude",
-              `event tab=${id} kind=${event.kind} answered=${answered} session=${session?.slice(0, 8) ?? "-"} bg=${background} current=${known?.claudeSession?.slice(0, 8) ?? "-"} active=${known?.claudeActive === true} foreign=${known === undefined ? "unknown-tab" : isForeignSession(known, session)} age_ms=${Date.now() - ts}`,
+              `event tab=${id} kind=${event.kind} answered=${answered} session=${session?.slice(0, 8) ?? "-"} bg=${background} agents=${agents} current=${known?.claudeSession?.slice(0, 8) ?? "-"} active=${known?.claudeActive === true} foreign=${known === undefined ? "unknown-tab" : isForeignSession(known, session)} age_ms=${Date.now() - ts}`,
             );
-            dispatch({ type: "claudeEvent", id, kind, session, background, transcript, at: ts });
-            if ((kind === "stop" && background === 0) || kind === "failure") stopped.add(id);
+            dispatch({ type: "claudeEvent", id, kind, session, background, agents, transcript, at: ts });
+            if ((kind === "stop" && agents === 0) || kind === "failure") stopped.add(id);
             else stopped.delete(id);
             if (kind === "notify") flashTaskbar();
             if (kind === "end" && session !== null) pruneClaude([session]);

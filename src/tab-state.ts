@@ -30,6 +30,8 @@ export interface Tab {
    * `unknown` when the turn was cut before anything counted them.
    */
   claudeBackground?: number | "unknown";
+  /** Whether some of those tasks are work of Claude itself (subagents), and not only processes it left running. */
+  claudeAgents?: boolean;
   /** Transcript of the running session, used to refresh its name. */
   claudeTranscript?: string | null;
   /** A Claude command the pane types once its shell is ready. */
@@ -169,8 +171,8 @@ export type Action =
   | { type: "recolor"; id: string; color: string }
   | { type: "fail"; id: string }
   | { type: "unread"; id: string }
-  /** A Claude Code hook event from tab `id`; `background` counts subagents still running at a `stop`. */
-  | { type: "claudeEvent"; id: string; kind: ClaudeEventKind; session: string | null; background: number; transcript: string | null; at: number }
+  /** A Claude Code hook event from tab `id`; At a `stop`, `background` counts the tasks still running and `agents` those of them that are work of Claude. */
+  | { type: "claudeEvent"; id: string; kind: ClaudeEventKind; session: string | null; background: number; agents: number; transcript: string | null; at: number }
   /** The shell prompt is back in tab `id`, so no Claude session runs there any more. */
   | { type: "shellPrompt"; id: string }
   | { type: "claudeSettled"; id: string }
@@ -504,6 +506,7 @@ function claudeEvent(state: State, action: Extract<Action, { type: "claudeEvent"
         claudeWaiting: false,
         // Only a stop counts the tasks that are left, those of its own turn included.
         claudeBackground: action.kind === "stop" ? left : (tab.claudeBackground ?? "unknown"),
+        claudeAgents: action.kind === "stop" ? action.agents > 0 : tab.claudeAgents,
         claudeTranscript: transcript,
       });
     }
@@ -582,9 +585,9 @@ export function isAnswerKey(data: string): boolean {
   return ANSWER_KEY.test(data);
 }
 
-/** Whether Claude Code is known to have work going on in `tab`: a turn, or background tasks its last turn left running. */
+/** Whether Claude Code is known to have work going on in `tab`: a turn, or subagents its last turn left running. */
 export function hasClaudeWork(tab: Tab): boolean {
-  return tab.claudeBusy === true || typeof tab.claudeBackground === "number";
+  return tab.claudeBusy === true || (typeof tab.claudeBackground === "number" && tab.claudeAgents === true);
 }
 
 /** Whether the shell of `tab` never tells when a command starts: always in cmd, and in WSL unless its shell is bash. */
@@ -611,7 +614,7 @@ export function tabSignal(tab: Tab): TabSignal {
   if (tab.claudeWaiting === true) return { kind: "unread", title: "Claude is waiting for your answer" };
   if (tab.attention === true) return { kind: "unread", title: "Claude finished" };
   if (hasClaudeWork(tab)) {
-    return { kind: "working", title: tab.claudeBusy === true ? "Claude is working" : "Claude has background tasks running" };
+    return { kind: "working", title: tab.claudeBusy === true ? "Claude is working" : "Subagents of Claude are working" };
   }
   if (tab.unread) return { kind: "unread", title: "New output" };
   if (tab.claudeActive === true) return { kind: "running", title: "Claude is open" };

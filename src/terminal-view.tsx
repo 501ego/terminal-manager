@@ -329,6 +329,9 @@ function handlePaneShortcut(
   return true;
 }
 
+/** Ctrl+_, the undo of Claude Code. Its Ctrl+Z leaves it stopped behind the shell, which looks like a crash. */
+const CLAUDE_UNDO = "\x1f";
+
 /**
  * Returns false for keys the browser must handle instead of xterm: Ctrl+V (native paste),
  * Ctrl+C with a selection (native copy), Ctrl+Shift+C (copies the selection), Shift+Enter (sent as a bash line continuation),
@@ -344,8 +347,14 @@ function handleShortcut(
   onFind: () => void,
   onSplit: (dir: "row" | "column") => void,
   onClosePane: () => void,
+  inClaude: boolean,
 ): boolean {
   if (event.key === "F2") {
+    return false;
+  }
+  if (inClaude && isPlainCtrl(event, "z")) {
+    event.preventDefault();
+    if (event.type === "keydown") writeInput(id, CLAUDE_UNDO);
     return false;
   }
   if (handlePaneShortcut(event, onSplit, onClosePane)) {
@@ -488,6 +497,7 @@ export function TerminalPane({
   const onBranchRef = useRef(onBranch);
 
   const onSplitRef = useRef(onSplit);
+  const claudeActiveRef = useRef(claudeActive);
   const onDismissClaudeRef = useRef(onDismissClaude);
   const onStartCommandDoneRef = useRef(onStartCommandDone);
   const onClosePaneRef = useRef(onClosePane);
@@ -535,6 +545,7 @@ export function TerminalPane({
   onCwdRef.current = onCwd;
   onBranchRef.current = onBranch;
   onSplitRef.current = onSplit;
+  claudeActiveRef.current = claudeActive;
   onDismissClaudeRef.current = onDismissClaude;
   onStartCommandDoneRef.current = onStartCommandDone;
   onClosePaneRef.current = onClosePane;
@@ -1253,6 +1264,7 @@ export function TerminalPane({
             () => setFindOpen(true),
             (dir) => onSplitRef.current(dir),
             () => onClosePaneRef.current(),
+            claudeActiveRef.current,
           );
         });
         listeners.push(
