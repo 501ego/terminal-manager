@@ -5,7 +5,7 @@ import { formatDuration, type Profile } from "./tab-state";
 import { logFailure } from "./terminal-view";
 import { hostPath } from "./path-links";
 import { abbreviateHome, useHome } from "./home-path";
-import { useGitChanges } from "./git-changes";
+import type { GitChanges } from "./git-changes";
 import { Icon } from "./icons";
 
 /** Repeated Ctrl+clicks within this window open the folder once. */
@@ -56,22 +56,24 @@ export function StatusBar({
   done,
   onShow,
   onSlot,
+  changes,
+  onChanges,
 }: Readonly<{
-  tab: { profile: string; cwd: string | null; branch: string | null; lastExit?: number; lastDurationMs?: number; claudeBusy?: boolean } | undefined;
+  tab: { profile: string; cwd: string | null; branch: string | null; lastExit?: number; lastDurationMs?: number } | undefined;
   profiles: Profile[];
   /** Tabs not on screen where Claude waits for an answer, and where it finished; each chip shows its first one. */
   waiting: readonly string[];
   done: readonly string[];
   onShow: (id: string) => void;
   onSlot: (element: HTMLElement | null) => void;
+  /** How much the repository of the tab changed; null outside one. */
+  changes: GitChanges | null;
+  onChanges: () => void;
 }>) {
   const [version, setVersion] = useState<string | null>(null);
   const [devBuild, setDevBuild] = useState(false);
   const home = useHome();
   const [ctrlHeld, setCtrlHeld] = useCtrlHeld();
-  // Not in WSL, whose git is another one.
-  const repository = tab === undefined || tab.profile.startsWith("wsl:") ? null : tab.cwd;
-  const changes = useGitChanges(repository, tab?.branch ?? null, `${tab?.lastExit} ${tab?.lastDurationMs} ${tab?.claudeBusy}`);
 
   useEffect(() => {
     getVersion().then(setVersion).catch(logFailure("app_version"));
@@ -98,13 +100,15 @@ export function StatusBar({
             </span>
           )}
           {tab.branch !== null && (
-            <span className="status-bar-branch" title={changes === null ? "Git branch" : `${changes.files} changed files since the last commit`}>
+            <span className="status-bar-branch" title="Git branch">
               <Icon name="branch" size={13} />
               {tab.branch}
-              {changes !== null && changes.files > 0 && (
-                <span className="status-bar-changes">
-                  {changes.files} <i>+{changes.added}</i> <b>−{changes.removed}</b>
-                </span>
+              {changes !== null && (
+                <button type="button" className="status-bar-changes" title="View changes (Ctrl+Shift+G)" onClick={onChanges}>
+                  ± {changes.files}
+                  {changes.added > 0 && <i>+{changes.added}</i>}
+                  {changes.removed > 0 && <b>−{changes.removed}</b>}
+                </button>
               )}
             </span>
           )}

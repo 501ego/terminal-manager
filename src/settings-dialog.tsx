@@ -162,6 +162,7 @@ const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string]
     "App",
     [
       ["Search everything", "Ctrl+K"],
+      ["View changes", "Ctrl+Shift+G"],
       ["Claude session history", "Ctrl+Shift+H"],
       ["Settings", "Ctrl+,"],
     ],

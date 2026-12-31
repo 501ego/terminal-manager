@@ -8,7 +8,7 @@ window.addEventListener("resize", mark);
 window.addEventListener(
   "pointermove",
   (event) => {
-    if (event.buttons !== 0 && event.target instanceof Element && event.target.closest(".pane-divider, .sidebar-resizer") !== null) mark();
+    if (event.buttons !== 0 && event.target instanceof Element && event.target.closest(".pane-divider, .sidebar-resizer, .review-resizer") !== null) mark();
   },
   true,
 );

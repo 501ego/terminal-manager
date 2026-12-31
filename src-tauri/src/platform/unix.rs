@@ -86,6 +86,23 @@ pub(crate) fn resource_use() -> (usize, u64, u32) {
     (resident_kib.unwrap_or(0) / 1024, cpu_seconds, descriptors)
 }
 
+/// Resident memory in MiB and CPU seconds of the web processes, children of this one that draw the interface.
+pub(crate) fn web_use() -> Option<(usize, u64)> {
+    // SAFETY: both calls only read a constant of the system.
+    let (page, tick) = unsafe { (libc::sysconf(libc::_SC_PAGESIZE) as usize, libc::sysconf(libc::_SC_CLK_TCK) as u64) };
+    let own = std::process::id();
+    let used = fs::read_dir("/proc").ok()?.flatten().filter_map(|entry| {
+        let stat = fs::read_to_string(entry.path().join("stat")).ok()?;
+        // The name, in parentheses, may hold spaces; the fields after it start at the state, the third one.
+        let (name, rest) = stat.split_once('(')?.1.rsplit_once(") ")?;
+        let fields: Vec<&str> = rest.split(' ').collect();
+        let field = |number: usize| fields.get(number - 3)?.parse::<u64>().ok();
+        (name.starts_with("WebKitWeb") && field(4)? == u64::from(own)).then_some((field(24)? as usize, field(14)? + field(15)?))
+    });
+    let (pages, ticks) = used.fold((0, 0), |sum, one| (sum.0 + one.0, sum.1 + one.1));
+    Some((pages * page / (1024 * 1024), ticks / tick))
+}
+
 /// Linux has no "not responding" mark to read, so the monitor that polls this never reports a hang.
 pub(crate) fn hang_probe(_window: &tauri::WebviewWindow) -> Option<impl Fn() -> bool + Send + 'static> {
     Some(|| false)

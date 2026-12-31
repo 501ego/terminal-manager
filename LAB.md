@@ -6,7 +6,6 @@ Copia experimental de Terminal Manager. Tiene su propio nombre, icono de versió
 | Idea | Cómo probarla | Cómo apagarla | Commit |
 |---|---|---|---|
 | Arrastre nuevo de pestañas y secciones | Arrastra una fila; la lista se abre donde va a caer. Esc cancela. Sobre un panel, la acopla | — | `drag tabs and sections` |
-| Ajustes por grupos | `Ctrl+,` | — | `settings in groups` |
 | Claude espera (amarillo) o terminó (verde) | Aparece en la pestaña, en la sección cerrada y en la barra de abajo; clic en la barra lleva a la pestaña | — | `tell a waiting Claude` |
 | Aviso de escritorio | Comando de más de 10 s, o Claude, con otra ventana delante; clic en el aviso abre la pestaña | Notify when in another window | `desktop notification` |
 | Pestaña nueva en la carpeta actual | `Ctrl+T` | New tabs open in the current folder | `open new tabs` |
@@ -19,10 +18,16 @@ Copia experimental de Terminal Manager. Tiene su propio nombre, icono de versió
 | Clic mueve el cursor en la línea que escribes | Clic en medio de un comando sin enviar | Click moves the cursor | `jump between commands` |
 | Soltar archivos escribe su ruta | Arrastra un archivo al panel | — | `jump between commands` |
 | Barra de progreso | Programas que la informan (OSC 9;4): `printf '\e]9;4;1;40\a'; sleep 3` | — | `jump between commands` |
+| Ajustes por páginas, con galería de temas y lista de atajos | `Ctrl+,` | — | `new settings` |
+| Tema negro Warp Dark | Ajustes, Appearance | Elige otro | `new settings` |
+| Paleta y menú de pestaña con iconos y teclas | `Ctrl+K`; `⋮` de una pestaña | — | `new settings` |
+| Estrella de Claude animada; se detiene cuando Claude termina, aunque deje un proceso corriendo | A la vista | — | `new settings` |
+| `Ctrl+Z` deshace en Claude en vez de suspenderlo | Dentro de Claude | — | `new settings` |
+| Panel de cambios de git | `Ctrl+Shift+G`, o clic en `±` abajo. El clip escribe la ruta en la terminal; un número de línea abre VS Code | — | `changes panel` |
 | Carpeta y rama bajo cada pestaña | A la vista | Folder and git branch under each tab | `visual redesign` |
 | Números de pestaña | Mantén `Ctrl` un momento | — | `visual redesign` |
 | Vista previa de temas | `Ctrl+K`, escribe `theme` y muévete con las flechas | — | `visual redesign` |
 | Paneles como tarjetas, tamaño al redimensionar, letra de interfaz, barra de estado, menús | A la vista | — | `visual redesign` |
 
-La columna Commit da el inicio del título en `git log`. Los dos últimos commits juntan varias ideas porque tocan las
+La columna Commit da el inicio del título en `git log`. Los tres commits con más de una fila juntan varias ideas porque tocan las
 mismas líneas: para sacar una de ellas se edita el código, no basta con revertir.

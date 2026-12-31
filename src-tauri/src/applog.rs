@@ -259,7 +259,8 @@ pub(crate) fn start_hang_monitor(is_hung: impl Fn() -> bool + Send + 'static) {
             }
             if polls.is_multiple_of(STATS_EVERY_POLLS) {
                 let (memory_mib, cpu_seconds, handles) = platform::resource_use();
-                write("INFO", "stats", &format!("working_set_mib={memory_mib} cpu_s={cpu_seconds} handles={handles}"));
+                let web = platform::web_use().map_or_else(String::new, |(mib, cpu)| format!(" web_mib={mib} web_cpu_s={cpu}"));
+                write("INFO", "stats", &format!("working_set_mib={memory_mib} cpu_s={cpu_seconds} handles={handles}{web}"));
             }
         }
     });

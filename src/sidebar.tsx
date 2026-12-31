@@ -183,7 +183,7 @@ function SidebarStrip({
           {PLUS_ICON}
         </button>
         <button type="button" className="ib ib-24" aria-label="Settings" title="Settings (Ctrl+,)" onClick={onOpenSettings}>
-          <Icon name="gear" />
+          <Icon name="settings" />
         </button>
       </div>
       <div className="divider strip-divider" />
@@ -433,7 +433,7 @@ export function Sidebar({
           ▾
         </button>
         <button type="button" className="ib ib-24" aria-label="Settings" title="Settings (Ctrl+,)" onClick={onOpenSettings}>
-          <Icon name="gear" />
+          <Icon name="settings" />
         </button>
       </div>
       {profilePicker}

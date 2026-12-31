@@ -277,6 +277,11 @@ pub(crate) fn resource_use() -> (usize, u64, u32) {
     (counters.working_set_size / (1024 * 1024), (kernel + user) / 10_000_000, handles)
 }
 
+/// WebView2 is not a child of this process, so its use is not told.
+pub(crate) fn web_use() -> Option<(usize, u64)> {
+    None
+}
+
 /// Tells whether Windows marks `window` "not responding"; `None` when the window has no handle.
 pub(crate) fn hang_probe(window: &tauri::WebviewWindow) -> Option<impl Fn() -> bool + Send + 'static> {
     let handle = window.hwnd().ok()?.0 as isize;

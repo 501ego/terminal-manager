@@ -185,6 +185,7 @@ pub fn run() {
             close_guard_arm,
             notify::notify,
             git::git_changes,
+            git::git_diff,
             copy_text
         ]))
         .build(tauri::generate_context!())

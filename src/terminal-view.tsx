@@ -82,6 +82,8 @@ export interface PaneActions {
   copyOutput: () => void;
   /** Types the paths of files dropped on the pane. */
   pasteFiles: (paths: readonly string[]) => void;
+  /** Types `text` as it is. */
+  type: (text: string) => void;
 }
 
 /** The actions of every mounted terminal, by tab id. */
@@ -420,7 +422,7 @@ function handleShortcut(
   }
   if (isPlainCtrl(event, "k") || isPlainCtrl(event, "t")) return false;
   if (windowShortcut(event) !== null) return false;
-  if (event.ctrlKey && event.shiftKey && !event.altKey && ["h", "t"].includes(event.key.toLowerCase())) return false;
+  if (event.ctrlKey && event.shiftKey && !event.altKey && ["g", "h", "t"].includes(event.key.toLowerCase())) return false;
   if (event.ctrlKey && !event.altKey && !event.metaKey && event.code === "Tab") return false;
   return true;
 }
@@ -1276,6 +1278,13 @@ export function TerminalPane({
         if (id === null || paths.length === 0) return;
         lineCountable = false;
         pastePath(id, `${paths.map((path) => shellPath(profile, path)).join(" ")} `, term.modes.bracketedPasteMode);
+        term.focus();
+      },
+      type: (text) => {
+        const id = sessionRef.current;
+        if (id === null) return;
+        lineCountable = false;
+        pastePath(id, text, term.modes.bracketedPasteMode);
         term.focus();
       },
     });

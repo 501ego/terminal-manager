@@ -32,6 +32,9 @@ import { Sidebar } from "./sidebar";
 import type { PaneDrop } from "./sidebar-drag";
 import { TabMenu } from "./tab-menu";
 import { ProgressBar } from "./progress-bar";
+import { ReviewPanel } from "./review-panel";
+import { useGitChanges } from "./git-changes";
+import { shellPath } from "./shell-path";
 import { abbreviateHome, useHome } from "./home-path";
 import { describeError, logFailure, logLine, NOTICE_MS, paneActions, saveAllScrollback, TerminalPane } from "./terminal-view";
 import { MarkdownView } from "./markdown-view";
@@ -211,6 +214,9 @@ export function App() {
   const [paneMenu, setPaneMenu] = useState<{ id: string; top: number; left: number } | null>(null);
   const [dropPreview, setDropPreview] = useState<DropTarget | null>(null);
   const [agentNotice, setAgentNotice] = useState<{ text: string } | null>(null);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewWide, setReviewWide] = useState(false);
+  const [reviewShare, setReviewShare] = useState(45);
   const [closedNotice, setClosedNotice] = useState<string | null>(null);
   const [fileTarget, setFileTarget] = useState<string | null>(null);
   const lastClosed = useRef<{ entry: unknown; count: number }>({ entry: undefined, count: 0 });
@@ -596,6 +602,11 @@ export function App() {
         setPaletteOpen(true);
         return;
       }
+      if (event.ctrlKey && event.shiftKey && !event.altKey && event.key.toLowerCase() === "g") {
+        event.preventDefault();
+        setReviewOpen((open) => !open);
+        return;
+      }
       if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === "h") {
         event.preventDefault();
         setHistoryScope(historyScopeOf(state.tabs.find((tab) => tab.id === activeId)));
@@ -679,6 +690,18 @@ export function App() {
       ? new Map<string, Rect>(activeId === null ? [] : [[activeId, FULL_RECT]])
       : layoutRects(shownGroup.layout);
   const activeTab = state.tabs.find((tab) => tab.id === activeId);
+  // Not in WSL, whose git is another one.
+  const repository = activeTab === undefined || activeTab.branch === null || activeTab.profile.startsWith("wsl:") ? null : activeTab.cwd;
+  const gitMoment = `${activeTab?.lastExit} ${activeTab?.lastDurationMs} ${activeTab?.claudeBusy}`;
+  const changes = useGitChanges(repository, gitMoment);
+  // Claude takes a file after an @; a shell, its path.
+  const attachFile = (path: string): void => {
+    if (activeTab === undefined) return;
+    const base = `${activeTab.cwd ?? ""}/`;
+    const near = path.startsWith(base) ? path.slice(base.length) : path;
+    const quoted = near.includes(" ") ? `@"${near}"` : `@${near}`;
+    paneActions.get(activeTab.id)?.type(`${activeTab.claudeActive === true ? quoted : shellPath(activeTab.profile, near)} `);
+  };
   const signalled = (kind: TabSignal["kind"]): string[] =>
     sidebarOrder(state).filter((id) => id !== activeId && state.tabs.some((tab) => tab.id === id && tabSignal(tab).kind === kind));
   // Sessions a resume bar must not offer: they run in some tab.
@@ -763,7 +786,8 @@ export function App() {
       ...(state.closed?.length
         ? [{ label: `Reopen closed tab: ${displayTitle(state.closed[state.closed.length - 1].tab)}`, group: "App", icon: "reopen" as const, keys: "Ctrl+Shift+T", run: () => dispatch({ type: "reopen" }) }]
         : []),
-      { label: "Settings", group: "App", icon: "gear", keys: "Ctrl+,", run: () => setSettingsOpen(true) },
+      { label: reviewOpen ? "Hide changes" : "View changes", group: "App", icon: "changes", keys: "Ctrl+Shift+G", run: () => setReviewOpen(!reviewOpen) },
+      { label: "Settings", group: "App", icon: "settings", keys: "Ctrl+,", run: () => setSettingsOpen(true) },
       { label: "Session history", group: "App", icon: "history", keys: "Ctrl+Shift+H", run: () => setHistoryScope(historyScopeOf(activeTab)) },
       ...profiles.map(([profile, label]) => ({
         label: `New tab: ${label}`,
@@ -871,6 +895,7 @@ export function App() {
         />
       )}
       <div className="main">
+        <div className="work">
         <div
           ref={panesRef}
           className={shownRects.size > 1 ? "panes split" : "panes"}
@@ -1089,6 +1114,36 @@ export function App() {
             </div>
           )}
         </div>
+        {reviewOpen && (
+          <>
+            {!reviewWide && (
+              <div
+                className="review-resizer"
+                onMouseDown={(event) => event.preventDefault()}
+                onPointerDown={(event) => event.currentTarget.setPointerCapture(event.pointerId)}
+                onPointerMove={(event) => {
+                  const bounds = event.currentTarget.parentElement?.getBoundingClientRect();
+                  if (bounds === undefined || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+                  setReviewShare(Math.min(75, Math.max(25, ((bounds.right - event.clientX) / bounds.width) * 100)));
+                }}
+                onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
+              />
+            )}
+            <div className={reviewWide ? "review-place wide" : "review-place"} style={reviewWide ? undefined : { width: `${reviewShare}%` }}>
+              <ReviewPanel
+                key={repository}
+                cwd={repository}
+                branch={repository === null ? null : (activeTab?.branch ?? null)}
+                moment={gitMoment}
+                wide={reviewWide}
+                onWide={() => setReviewWide(!reviewWide)}
+                onAttach={attachFile}
+                onClose={() => setReviewOpen(false)}
+              />
+            </div>
+          </>
+        )}
+        </div>
         <StatusBar
           tab={
             activeTab === undefined || activeTab.doc !== undefined
@@ -1099,7 +1154,6 @@ export function App() {
                   branch: activeTab.branch,
                   lastExit: activeTab.lastExit,
                   lastDurationMs: activeTab.lastDurationMs,
-                  claudeBusy: activeTab.claudeBusy === true,
                 }
           }
           profiles={profiles}
@@ -1107,6 +1161,8 @@ export function App() {
           done={signalled("done")}
           onShow={(id) => dispatch({ type: "activate", id })}
           onSlot={setResumeSlot}
+          changes={changes}
+          onChanges={() => setReviewOpen((open) => !open)}
         />
       </div>
       {paneMenu !== null && paneMenuTab !== undefined && (
