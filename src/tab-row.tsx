@@ -128,7 +128,7 @@ export function TabRow({
         <button
           type="button"
           className="tab-select"
-          title={displayTitle(tab)}
+          title={`${displayTitle(tab)}\n${signal.title}`}
           onMouseDown={() => {
             focusBeforeTitle = document.activeElement;
           }}

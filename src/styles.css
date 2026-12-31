@@ -1727,12 +1727,14 @@ button.changes-button:hover {
 }
 
 .section-header {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
   height: var(--section-h);
   margin-bottom: var(--section-gap);
-  padding: 0 4px;
+  /* Its sign falls in the column of those of the tabs. */
+  padding: 0 12px 0 4px;
   border-radius: 6px;
   color: var(--muted);
   font-size: calc(var(--ui-font) * 12 / 13);
@@ -1914,7 +1916,7 @@ button.changes-button:hover {
   min-width: 0;
   height: 100%;
   gap: 8px;
-  padding: 0 4px;
+  padding: 0 8px 0 4px;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -1995,18 +1997,18 @@ button.changes-button:hover {
 
 .dot {
   flex-shrink: 0;
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 4px;
 }
 
 .signal {
   display: inline-flex;
   flex-shrink: 0;
-  width: 14px;
-  height: 14px;
-  /* Keeps its center in the column of the 7 px dots. */
-  margin: 0 -3.5px;
+  width: 16px;
+  height: 16px;
+  /* Keeps its center in the column of the 8 px dots. */
+  margin: 0 -4px;
   border-radius: 50%;
   color: var(--deep);
 }
@@ -2028,15 +2030,34 @@ button.changes-button:hover {
   font-weight: 400;
 }
 
-.section-header .signal,
-.section-header .dot {
+.section-header :is(.signal, .dot, .signal-spark) {
   margin-left: 2px;
-  margin-right: 2px;
 }
 
+/* Its button takes the place of the count and the sign. */
+.section-header > .ib:last-child {
+  position: absolute;
+  right: 4px;
+}
+
+.section-header:is(:hover, :has(> .ib:last-child:focus-visible)) {
+  padding-right: 32px;
+}
+
+.section-header:is(:hover, :has(> .ib:last-child:focus-visible)) > :is(.section-count, .signal, .dot, .signal-spark) {
+  display: none;
+}
+
+/* Takes the place of the sign of its tab, which is also in the tooltip of the row. */
 .tab-more {
-  width: 16px;
+  position: absolute;
+  right: 6px;
+  width: 20px;
   height: 24px;
+}
+
+.tab-row:is(:hover, :has(.tab-more:focus-visible)) :is(.signal, .dot) {
+  visibility: hidden;
 }
 
 .dot.running {
