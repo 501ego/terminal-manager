@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
+import { useFocusBack } from "./focus-back";
 
 /**
  * Modal asking for one line of text: `message` above an input showing `placeholder`. Enter or the
@@ -22,6 +23,7 @@ export function PromptDialog({
 }>) {
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  useFocusBack();
 
   const submit = (): void => {
     const trimmed = value.trim();

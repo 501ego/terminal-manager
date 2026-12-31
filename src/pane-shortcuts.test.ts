@@ -83,3 +83,11 @@ test("Ctrl+C copies a selection instead of stopping the program", () => {
   vi.useRealTimers();
   expect(did).toEqual(["clear"]);
 });
+
+test("the Esc or Enter that closed a dialog does not reach the shell", () => {
+  for (const key of ["Escape", "Enter"]) {
+    expect(press(key).toShell).toBe(true);
+    expect(press(key, { type: "keypress" }).toShell).toBe(false);
+  }
+  expect(press("a", { type: "keypress" }).toShell).toBe(true);
+});

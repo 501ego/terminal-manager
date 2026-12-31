@@ -1,6 +1,7 @@
 import { useRef, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ProgressBar } from "./progress-bar";
 import { Icon } from "./icons";
+import { useFocusBack } from "./focus-back";
 import { Spark } from "./spark";
 import { SignalMark, SignalShape } from "./signal-mark";
 import { displayTitle, tabSignal, type Action, type Tab } from "./tab-state";
@@ -54,6 +55,7 @@ export function TabRow({
 }>) {
   const rowRef = useRef<HTMLDivElement>(null);
   const signal = tabSignal(tab);
+  useFocusBack(renaming);
 
   const commit = (title: string) => dispatch({ type: "rename", id: tab.id, title });
   const onRenameKey = (event: KeyboardEvent<HTMLInputElement>) => {

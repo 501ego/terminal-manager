@@ -12,6 +12,7 @@ import { isBranchName, type PromptInfo } from "./prompt-info";
 import type { ChipName } from "./settings";
 import { shellWord } from "./shell-word";
 import { logFailure } from "./app-log";
+import { Tips } from "./tips";
 
 interface Branches {
   current: string | null;
@@ -209,7 +210,7 @@ export function PromptChips({
   return (
     <>
       {createPortal(
-        <div className="chips">
+        <Tips className="chips">
           {shown.includes("user") && info.user !== "" && (
             <span className="chip" data-tip="User and computer">
               <Icon name="user" size={13} />
@@ -226,7 +227,7 @@ export function PromptChips({
               {changes !== null && <ChangesButton changes={changes} onClick={onChanges} />}
             </span>
           )}
-        </div>,
+        </Tips>,
         host,
       )}
       {menu !== null && (

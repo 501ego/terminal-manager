@@ -1,4 +1,5 @@
 import type { KeyboardEvent } from "react";
+import { useFocusBack } from "./focus-back";
 
 /**
  * Generic confirm modal (window close, multi-line paste, unsaved text) showing `message`:
@@ -20,6 +21,7 @@ export function CloseDialog({
   saveLabel?: string;
   onSave?: () => void;
 }>) {
+  useFocusBack();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation();
     if (event.key === "Escape") {

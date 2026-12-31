@@ -62,6 +62,9 @@ function actionOf(combo: string, pane: PaneKeys): (() => void) | null {
  * continues the line in bash, and Ctrl+C copies the selection when there is one, as the browser does it.
  */
 export function handleShortcut(event: KeyboardEvent, pane: PaneKeys): boolean {
+  // WebKit gives the keypress to what has the focus after the keydown, so the Esc that closed a menu would interrupt
+  // Claude. Of its own keys, the terminal takes these two at the keydown.
+  if (event.type === "keypress" && (event.key === "Escape" || event.key === "Enter")) return false;
   const pressed = event.type === "keydown";
   const combo = comboOf(event);
   const action = actionOf(combo, pane);

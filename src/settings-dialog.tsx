@@ -1,4 +1,5 @@
 import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useFocusBack } from "./focus-back";
 import { Icon, Keys, type IconName } from "./icons";
 import { installedFonts } from "./installed-fonts";
 import type { Profile } from "./tab-state";
@@ -198,6 +199,7 @@ export function SettingsDialog({
   onClose,
 }: Readonly<{ settings: Settings; profiles: Profile[]; onChange: (next: Settings) => void; onClose: () => void }>) {
   const [page, setPage] = useState(PAGES[0].id);
+  useFocusBack();
   // The family in use stays listed even when it is missing here.
   const [fonts] = useState(() => {
     const installed = installedFonts();

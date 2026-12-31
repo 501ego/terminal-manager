@@ -11,6 +11,7 @@ import { resolveProfile } from "./settings";
 import { leaves } from "./pane-layout";
 import { CloseDialog } from "./close-dialog";
 import { useCtrlHint } from "./ctrl-hint";
+import { useFocusBack } from "./focus-back";
 import { folderName, useHome } from "./home-path";
 
 const PLUS_ICON = (
@@ -57,6 +58,7 @@ function SectionHeader({
   onDelete: () => void;
 }>) {
   const [editing, setEditing] = useState(false);
+  useFocusBack(editing);
 
   const commit = (name: string) => {
     dispatch({ type: "sectionRename", id: section.id, name });

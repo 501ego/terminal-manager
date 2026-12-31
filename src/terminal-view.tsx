@@ -27,6 +27,7 @@ import { IS_WINDOWS } from "./platform";
 import { hasPrintableOutput } from "./printable-output";
 import { oscProgress, type Progress } from "./progress";
 import { PromptChips } from "./prompt-chips";
+import { FOCUS_BACK } from "./focus-back";
 import { promptInfo, type PromptInfo } from "./prompt-info";
 import { CLEAR_LINE, killSession, pasteImage, pastePath, PLAIN_INPUT, writeInput } from "./pty-session";
 import { softwareRendering } from "./rendering";
@@ -46,7 +47,7 @@ const ACK_BYTES = 128 * 1024;
 export const NOTICE_MS = 3000;
 /** How long the size of a pane stays shown after its last change. */
 const SIZE_MS = 700;
-const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker, .close-dialog, .chip-menu";
+const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker";
 const REFUSED = "That name has characters a command cannot carry";
 
 /** What the window can ask of the terminal of a tab. */
@@ -76,7 +77,9 @@ function loadWebgl(term: Terminal): void {
   }
 }
 
+/** Whether the keyboard belongs to something over the panes. */
 function overlayHasFocus(): boolean {
+  if (document.querySelector('[aria-modal="true"]') !== null) return true;
   const active = document.activeElement;
   if (active === null) {
     return false;
@@ -145,7 +148,7 @@ interface TerminalPaneProps {
  * own session calls `onDismissClaude`; dismissing another session hides it in this pane only. A pending
  * `startCommand` (resume a session, start one in a git worktree or with a name, or `/resume` typed into the running
  * Claude without Enter) is typed once the shell is ready, then
- * reported through `onStartCommandDone`. A `focused` pane holds the keyboard focus and regains it when the window does.
+ * reported through `onStartCommandDone`. A `focused` pane holds the keyboard focus and regains it when the window does, or when a dialog closes.
  * Alt+Shift+ArrowRight / Alt+Shift+ArrowDown request a split through `onSplit`, Ctrl+Shift+W a close through
  * `onClosePane`. Font family and size, cursor, scrollback and theme
  * follow `settings` live; `settings` also enables copy on select and the multi-line paste confirmation.
@@ -760,9 +763,11 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
       if (document.visibilityState === "visible") refocus();
     };
     window.addEventListener("focus", refocus);
+    window.addEventListener(FOCUS_BACK, refocus);
     document.addEventListener("visibilitychange", refocusWhenShown);
     return () => {
       window.removeEventListener("focus", refocus);
+      window.removeEventListener(FOCUS_BACK, refocus);
       document.removeEventListener("visibilitychange", refocusWhenShown);
     };
   }, [focused]);

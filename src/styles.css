@@ -196,28 +196,20 @@ button.chip[aria-expanded="true"] {
   }
 }
 
-/* Not `title`: the system would show it over the menu that the click opens. */
-.chips [data-tip] {
-  position: relative;
-}
-
-.chips [data-tip]:hover::after {
-  content: attr(data-tip);
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 0;
+.tip {
+  position: fixed;
+  z-index: 20;
+  box-sizing: border-box;
   padding: 4px 8px;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--deep);
   color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
   pointer-events: none;
   opacity: 0;
   animation: tip 1ms 500ms forwards;
-}
-
-.chips [aria-expanded="true"]::after {
-  display: none;
 }
 
 @keyframes tip {
