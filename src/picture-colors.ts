@@ -1,5 +1,5 @@
-import { isDark, readable, toHex, toLch } from "./color";
-import { BACKGROUNDS, PALETTES, TEXT_CONTRAST, withBackground, withHighlight, withPalette } from "./theme-maker";
+import { isDark, toHex, toLch } from "./color";
+import { highlightOf, withBackground, type Choice, type Choices } from "./theme-maker";
 import type { Theme } from "./themes";
 
 /** Enough points for the colors that count, and few enough to read at once. */
@@ -58,11 +58,12 @@ export async function pictureColors(file: Blob): Promise<PictureColors> {
   return found;
 }
 
-/** `theme` in the colors of a picture: its background, highlight and palette, dark or light as it was. */
-export function withPicture(theme: Theme, { colors, hue }: PictureColors): Theme {
-  const tone = BACKGROUNDS.find(({ id }) => id === (isDark(theme.ui.bg) ? "dark" : "light")) ?? BACKGROUNDS[1];
-  const ground = withBackground(theme, tone, hue);
-  const [lightness, chroma, accentHue] = toLch(colors[0]);
-  const palette = PALETTES.find(({ id }) => id === (chroma > 0.15 ? "vivid" : chroma > 0.08 ? "soft" : "pastel")) ?? PALETTES[0];
-  return withPalette(withHighlight(ground, readable(toHex([lightness, chroma, accentHue]), ground.ui.deep, TEXT_CONTRAST)), palette);
+/** `theme` in the colors of a picture: its background, highlight and palette, dark or light as it was. `choices` has its highlights first. */
+export function withPicture(theme: Theme, { colors, hue }: PictureColors, choices: Choices): Theme {
+  const named = (from: readonly Choice[], id: string): Choice => from.find((choice) => choice.id === id) ?? from[0];
+  // The background takes the hue of the highlight, so it goes first with the one of the picture.
+  const tinted = highlightOf(toHex([0.7, 0.1, hue])).apply(theme);
+  const ground = withBackground(tinted, named(choices.backgrounds, isDark(theme.ui.bg) ? "dark" : "light"), choices);
+  const chroma = toLch(colors[0])[1];
+  return named(choices.palettes, chroma > 0.15 ? "vivid" : chroma > 0.08 ? "soft" : "pastel").apply(choices.highlights[0].apply(ground));
 }

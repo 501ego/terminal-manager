@@ -9,6 +9,7 @@ import { CHIP_NAMES, FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, zoomed, type C
 import { Card, Choice, RowText, Segments, Switch } from "./settings-controls";
 import { ThemeEditor } from "./theme-editor";
 import { ThemeGallery } from "./theme-gallery";
+import { sameTheme } from "./theme-maker";
 import type { Theme } from "./themes";
 
 const CHIP_LABELS: Record<ChipName, string> = { user: "User", python: "Python", node: "Node.js", folder: "Folder", git: "Git" };
@@ -100,10 +101,11 @@ export function SettingsDialog({
   const [deleting, setDeleting] = useState<Theme | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   useFocusBack();
-  // What had the focus may be gone, and without it here Esc would reach nobody.
+  // What had the focus may be gone or turned off by what it did, and without it here Esc would reach nobody.
   useEffect(() => {
-    if (document.activeElement === document.body) panelRef.current?.focus();
-  }, [page, draft === null, leaving, deleting]);
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body || focused.matches(":disabled")) panelRef.current?.focus();
+  });
   // The family in use stays listed even when it is missing here.
   const [fonts] = useState(() => {
     const installed = installedFonts();
@@ -121,7 +123,7 @@ export function SettingsDialog({
       setDraft(null);
       then();
     };
-    if (draft === null || draft.theme === draft.start) go();
+    if (draft === null || sameTheme(draft.theme, draft.start)) go();
     else setLeaving(() => go);
   };
   /** Opens a theme of the user, or a new one with the colors of a theme of the app. */
@@ -284,7 +286,7 @@ export function SettingsDialog({
           {draft === null ? (
             <div className="set-page">{pages[page]}</div>
           ) : (
-            <ThemeEditor theme={draft.theme} from={draft.from} themes={allThemes(settings)} onChange={(theme) => setDraft({ ...draft, theme })} onSave={save} onCancel={() => leave(() => undefined)} />
+            <ThemeEditor theme={draft.theme} from={draft.from} themes={allThemes(settings)} onChange={(theme) => setDraft((open) => open && { ...open, theme })} onSave={save} onCancel={() => leave(() => undefined)} />
           )}
         </main>
       </div>

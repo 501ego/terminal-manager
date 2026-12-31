@@ -3,26 +3,9 @@ import { logFailure } from "./app-log";
 import { parseHex } from "./color";
 import { NAME_MAX, nameProblem } from "./custom-themes";
 import { Icon } from "./icons";
-import { pictureColors, withPicture, type PictureColors } from "./picture-colors";
+import { pictureColors, withPicture } from "./picture-colors";
 import { Card, RowText } from "./settings-controls";
-import {
-  BACKGROUNDS,
-  COLOR_GROUPS,
-  PALETTES,
-  TEXT_CONTRAST,
-  backgroundOf,
-  fieldContrast,
-  hasColors,
-  highlights,
-  paletteColors,
-  withBackground,
-  withBackgroundOf,
-  withContrast,
-  withHighlight,
-  withPalette,
-  withPaletteOf,
-  type ColorField,
-} from "./theme-maker";
+import { COLOR_GROUPS, TEXT_CONTRAST, chosenIn, choicesFrom, fieldContrast, hardToRead, highlightOf, pictureHighlights, sameTheme, withBackground, withContrast, withHighlight, type ColorField } from "./theme-maker";
 import { ThemeSample } from "./theme-sample";
 import type { Theme } from "./themes";
 
@@ -61,6 +44,10 @@ function ColorRow({ theme, field, onChange }: Readonly<{ theme: Theme; field: Co
           if (color !== null) onChange(color);
         }}
         onBlur={() => setTyped(null)}
+        onKeyDown={(event) => {
+          // Enter ends the code; it does not save the theme.
+          if (event.key === "Enter") event.preventDefault();
+        }}
       />
     </div>
   );
@@ -78,8 +65,8 @@ function Quick({ label, help, children }: Readonly<{ label: string; help: string
 
 /**
  * Edits the colors of `theme`: a quick part that changes many at once (a theme to start from, a picture, the highlight,
- * a palette, a background) and then every color on its own. `from` is the one of `themes` it starts from, which is what
- * "Original" goes back to; `onChange` gets each step.
+ * a palette, a background) and then every color on its own. `from` is the one it starts from, which is what "Original"
+ * goes back to; `onChange` gets each step.
  */
 export function ThemeEditor({
   theme,
@@ -90,26 +77,30 @@ export function ThemeEditor({
   onCancel,
 }: Readonly<{ theme: Theme; from: Theme; themes: readonly Theme[]; onChange: (theme: Theme) => void; onSave: () => void; onCancel: () => void }>) {
   const [base, setBase] = useState(from);
-  const [picture, setPicture] = useState<PictureColors | null>(null);
+  const [picture, setPicture] = useState<readonly string[]>([]);
   const [pictureFailed, setPictureFailed] = useState(false);
-  const past = useRef<{ theme: Theme; step: string }[]>([]);
+  const past = useRef<{ theme: Theme; base: Theme; step: string }[]>([]);
   const errorId = useId();
 
   /** Changes made one after the other with the same `step`, as while a color is dragged, are undone together. */
-  const change = (next: Theme, step: string): void => {
-    if (past.current.at(-1)?.step !== step) past.current.push({ theme, step });
+  const change = (next: Theme, step: string, nextBase = base): void => {
+    if (nextBase === base && sameTheme(next, theme)) return;
+    if (past.current.at(-1)?.step !== step) past.current.push({ theme, base, step });
+    setBase(nextBase);
     onChange(next);
   };
   const undo = (): void => {
     const last = past.current.pop();
-    if (last !== undefined) onChange(last.theme);
+    if (last === undefined) return;
+    setBase(last.base);
+    onChange(last.theme);
   };
   const usePicture = (file: File): void => {
     pictureColors(file)
       .then((found) => {
-        setPicture(found);
+        setPicture(found.colors);
         setPictureFailed(false);
-        change(withPicture(theme, found), `picture ${file.name} ${file.lastModified}`);
+        change(withPicture(theme, found, choicesFrom(base, pictureHighlights(found.colors))), `picture ${file.name} ${file.lastModified}`);
       })
       .catch((error: unknown) => {
         logFailure("theme picture")(error);
@@ -117,18 +108,13 @@ export function ThemeEditor({
       });
   };
 
-  const wheel = useMemo(() => highlights(theme), [theme.ui.deep]);
-  const palettes = useMemo(() => PALETTES.map((palette) => ({ palette, colors: paletteColors(theme, palette) })), [theme.terminal.background]);
-  const original = useMemo(() => withPaletteOf(theme, base).terminal, [theme.terminal.background, base]);
-  const background = backgroundOf(theme);
+  const choices = useMemo(() => choicesFrom(base, pictureHighlights(picture)), [base, picture]);
+  const chosen = useMemo(() => ({ highlight: chosenIn(theme, choices.highlights), palette: chosenIn(theme, choices.palettes), background: chosenIn(theme, choices.backgrounds) }), [theme, choices]);
   const problem = nameProblem(
     theme.label,
     themes.filter(({ id }) => id !== theme.id),
   );
-  const hard = COLOR_GROUPS.flatMap(({ fields }) => fields).filter((field) => (fieldContrast(theme, field) ?? TEXT_CONTRAST) < TEXT_CONTRAST).length;
-  const highlightChoice = (color: string, name: string) => (
-    <button key={name} type="button" className="color-dot" aria-label={name} title={color} aria-pressed={color === theme.ui.accent} style={{ background: color }} onClick={() => change(withHighlight(theme, color), "highlight")} />
-  );
+  const hard = hardToRead(theme).length;
 
   return (
     <form
@@ -155,9 +141,7 @@ export function ThemeEditor({
               value={base.id}
               onChange={(event) => {
                 const next = themes.find(({ id }) => id === event.target.value);
-                if (next === undefined) return;
-                setBase(next);
-                change({ ...next, id: theme.id, label: theme.label }, `base ${next.id}`);
+                if (next !== undefined) change({ ...next, id: theme.id, label: theme.label }, `base ${next.id}`, next);
               }}
             >
               {themes.map(({ id, label }) => (
@@ -183,37 +167,51 @@ export function ThemeEditor({
                   }}
                 />
               </label>
-              {picture?.colors.map((color, at) => highlightChoice(color, `Highlight: color ${at + 1} of the picture`))}
             </span>
           </Quick>
           <Quick label="Highlight color" help="Buttons, links, the cursor and what is chosen in a list">
             <span className="color-dots">
-              {wheel.map((color, at) => highlightChoice(color, `Highlight ${at + 1}`))}
-              <ColorPicker label="Another highlight color" className="color-picker any" value={theme.ui.accent} onChange={(color) => change(withHighlight(theme, color), "highlight")} />
+              {choices.highlights.map((highlight) => {
+                const color = highlight.apply(theme).ui.accent;
+                return (
+                  <button
+                    key={highlight.id}
+                    type="button"
+                    className="color-dot"
+                    aria-label={highlight.label}
+                    title={`${highlight.label}: ${color}`}
+                    aria-pressed={highlight === chosen.highlight}
+                    style={{ background: color }}
+                    onClick={() => change(withHighlight(theme, highlight, choices), `highlight ${highlight.id}`)}
+                  />
+                );
+              })}
+              <ColorPicker
+                label="Another highlight color"
+                className={chosen.highlight === undefined ? "color-picker any chosen" : "color-picker any"}
+                value={theme.ui.accent}
+                onChange={(color) => change(withHighlight(theme, highlightOf(color), choices), "highlight")}
+              />
             </span>
           </Quick>
           <Quick label="Palette" help="The colors of the terminal and of the tabs, from pale to strong">
             <span className="palettes">
-              <button type="button" aria-pressed={hasColors(theme, original)} onClick={() => change(withPaletteOf(theme, base), "palette original")}>
-                <span>{PALETTE_NAMES.map((name) => <i key={name} style={{ background: original[name] }} />)}</span>
-                Original
-              </button>
-              {palettes.map(({ palette, colors }) => (
-                <button key={palette.id} type="button" aria-pressed={hasColors(theme, colors)} onClick={() => change(withPalette(theme, palette), `palette ${palette.id}`)}>
-                  <span>{PALETTE_NAMES.map((name) => <i key={name} style={{ background: colors[name] }} />)}</span>
-                  {palette.label}
-                </button>
-              ))}
+              {choices.palettes.map((palette) => {
+                const { terminal } = palette.apply(theme);
+                return (
+                  <button key={palette.id} type="button" aria-pressed={palette === chosen.palette} onClick={() => change(palette.apply(theme), `palette ${palette.id}`)}>
+                    <span>{PALETTE_NAMES.map((name) => <i key={name} style={{ background: terminal[name] }} />)}</span>
+                    {palette.label}
+                  </button>
+                );
+              })}
             </span>
           </Quick>
           <Quick label="Background" help="With a hint of the highlight color; the texts change so that they read">
             <span className="segments">
-              <button type="button" aria-pressed={theme.ui.bg === base.ui.bg && theme.ui.deep === base.ui.deep} onClick={() => change(withBackgroundOf(theme, base), "background original")}>
-                Original
-              </button>
-              {BACKGROUNDS.map((tone) => (
-                <button key={tone.id} type="button" aria-pressed={tone === background} onClick={() => change(withBackground(theme, tone), `background ${tone.id}`)}>
-                  {tone.label}
+              {choices.backgrounds.map((background) => (
+                <button key={background.id} type="button" aria-pressed={background === chosen.background} onClick={() => change(withBackground(theme, background, choices), `background ${background.id}`)}>
+                  {background.label}
                 </button>
               ))}
             </span>

@@ -1081,7 +1081,8 @@ label.plain-button:hover {
   cursor: pointer;
 }
 
-.color-dot[aria-pressed="true"] {
+.color-dot[aria-pressed="true"],
+.color-picker.chosen {
   box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
 }
 
