@@ -1,14 +1,13 @@
 {
   "name": "terminal-manager",
   "private": true,
-  "version": "1.0.46",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
     "test": "vitest run",
-    "tauri": "tauri",
-    "build-lab": "tauri build --no-bundle --config src-tauri/tauri.lab.conf.json"
+    "tauri": "tauri"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",
