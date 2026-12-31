@@ -39,14 +39,6 @@ input {
   height: 100%;
 }
 
-/*
- * Inverted text of the default color, in the terminal drawn as text (see `rendering.ts`). With a minimum contrast, xterm
- * 6.0.0 compares it with its own color and turns it gray.
- */
-.terminal-view .xterm-bg-257:not([class*="xterm-fg-"]) {
-  color: var(--bg) !important;
-}
-
 .pane {
   box-sizing: border-box;
   width: 100%;
@@ -1053,6 +1045,11 @@ kbd {
 
 .pane-slot.dimmed::after {
   opacity: 0.4;
+}
+
+/* The chips of its prompt too, which are over the text. */
+.pane-slot.dimmed > .pane {
+  isolation: isolate;
 }
 
 .pane-slot > .pane {
