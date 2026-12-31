@@ -806,9 +806,13 @@ export function trimScrollback(text: string): string {
   return text.replace(TRAILING_BLANK_PATTERN, "");
 }
 
-/** Formats a command duration: whole milliseconds below one second, otherwise seconds with one decimal. */
+/** Formats a duration: `350ms`, `4.2s`, `1m 40s` or `2h 5m`. */
 export function formatDuration(ms: number): string {
-  return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 function moveTab(state: State, id: string, beforeId: string | null, sectionId: string | null): State {

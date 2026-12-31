@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { hasClaudeWork, reducer, tabSignal, type State } from "./tab-state";
+import { formatDuration, hasClaudeWork, reducer, tabSignal, type State } from "./tab-state";
 
 const base = reducer({ tabs: [], sections: [], groups: [], activeId: null, renamingId: null, nextId: 1 } as unknown as State, {
   type: "add",
@@ -22,4 +22,8 @@ test("a process Claude left running does not keep its tab working, a subagent do
   // Closing the tab from another one would still end that process.
   expect(left.claudeBackground).toBe(1);
   expect(tabSignal(after(2, 1).tabs[0]).kind).toBe("working");
+});
+
+test("a duration reads in the units a person would use", () => {
+  expect([350, 4_200, 100_400, 119_700, 7_500_000].map(formatDuration)).toEqual(["350ms", "4.2s", "1m 40s", "2m 0s", "2h 5m"]);
 });

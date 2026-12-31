@@ -1,7 +1,10 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
+/// Grows with every commit and change of branch.
+const GIT_LOG: &str = "../.git/logs/HEAD";
 const VENDOR_DIR: &str = "vendor/conpty";
 const CONPTY_DLL: &str = "vendor/conpty/conpty.dll";
 const OPEN_CONSOLE_EXE: &str = "vendor/conpty/x64/OpenConsole.exe";
@@ -20,8 +23,20 @@ fn copy_vendor(src: &str, dest: &Path) {
         .unwrap_or_else(|e| panic!("failed to copy {src} to {}: {e}", dest.display()));
 }
 
+/// The commit being built, with a `+` when there are changes on top; `-` outside a repository.
+fn commit() -> String {
+    let git = |args: &[&str]| Command::new("git").args(args).output().ok().filter(|output| output.status.success());
+    let Some(head) = git(&["rev-parse", "--short", "HEAD"]) else { return "-".to_string() };
+    let changed = git(&["status", "--porcelain", "--untracked-files=no"]).is_some_and(|output| !output.stdout.is_empty());
+    format!("{}{}", String::from_utf8_lossy(&head.stdout).trim(), if changed { "+" } else { "" })
+}
+
 fn main() {
     tauri_build::build();
+    if Path::new(GIT_LOG).exists() {
+        println!("cargo:rerun-if-changed={GIT_LOG}");
+    }
+    println!("cargo:rustc-env=TM_COMMIT={}", commit());
 
     // ConPTY is the Windows terminal; cargo sets this variable for a Windows target only.
     if env::var_os("CARGO_CFG_WINDOWS").is_none() {

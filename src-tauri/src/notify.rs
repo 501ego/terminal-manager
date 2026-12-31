@@ -10,7 +10,7 @@ pub fn notify(app: AppHandle, tab: String, title: String, body: String) -> Resul
     notification.appname("Terminal Manager").summary(&title).body(&body);
     #[cfg(unix)]
     {
-        notification.icon("utilities-terminal").action("default", "Open");
+        notification.icon("terminal-manager").action("default", "Open");
         let handle = notification.show().map_err(|e| e.to_string())?;
         // Lives until the notification is clicked or goes away.
         std::thread::spawn(move || {

@@ -95,7 +95,7 @@ pub fn run() {
             applog::write(
                 "INFO",
                 "app",
-                &format!("app start version={} pid={}", env!("CARGO_PKG_VERSION"), std::process::id()),
+                &format!("app start version={} commit={} pid={}", env!("CARGO_PKG_VERSION"), env!("TM_COMMIT"), std::process::id()),
             );
             match contained {
                 Ok(()) => applog::write("INFO", "app", platform::CONTAINED),

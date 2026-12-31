@@ -421,6 +421,9 @@ export function App() {
     };
     // Tabs whose turn failed, or stopped with no subagent running, waiting for their terminal to go quiet (see `settledTabs`).
     const stopped = new Set<string>();
+    // When the turn of Claude in each tab began, and how long it took once it stopped.
+    const began = new Map<string, number>();
+    const took = new Map<string, number>();
     let polling = false;
     const poll = window.setInterval(() => {
       if (polling) return;
@@ -439,6 +442,8 @@ export function App() {
               `event tab=${id} kind=${event.kind} answered=${answered} session=${session?.slice(0, 8) ?? "-"} bg=${background} agents=${agents} current=${known?.claudeSession?.slice(0, 8) ?? "-"} active=${known?.claudeActive === true} foreign=${known === undefined ? "unknown-tab" : isForeignSession(known, session)} age_ms=${Date.now() - ts}`,
             );
             dispatch({ type: "claudeEvent", id, kind, session, background, agents, transcript, at: ts });
+            if (event.kind === "prompt") began.set(id, ts);
+            else if (kind === "stop" || kind === "failure") took.set(id, ts - (began.get(id) ?? ts));
             if ((kind === "stop" && agents === 0) || kind === "failure") stopped.add(id);
             else stopped.delete(id);
             if (kind === "notify") {
@@ -460,7 +465,8 @@ export function App() {
         stopped.delete(id);
         dispatch({ type: "claudeSettled", id });
         flashTaskbar();
-        notifyAway("claude", id, "Claude finished");
+        const ms = took.get(id) ?? 0;
+        notifyAway("claude", id, ms > 0 ? `Claude finished after ${formatDuration(ms)}` : "Claude finished");
       }
     }, CLAUDE_SETTLE_POLL_MS);
     const refresh = window.setInterval(() => {
