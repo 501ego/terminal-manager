@@ -12,11 +12,6 @@ export function quietFor(tab: string, now: number = Date.now()): number {
   return last === undefined ? Number.POSITIVE_INFINITY : now - last;
 }
 
-/** Forgets tab `tab` once it is closed. */
-export function forgetOutput(tab: string): void {
-  lastOutputAt.delete(tab);
-}
-
 /**
  * Tabs from `pending` whose terminal has been silent for at least `quietMs`: Claude Code really finished.
  * A `stop` event alone is not proof, because another Stop hook can block it and make Claude keep going.

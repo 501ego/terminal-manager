@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { NewFile } from "./patch";
 import { logFailure } from "./terminal-view";
@@ -19,26 +19,31 @@ export interface GitDiff {
 /**
  * The answer of `command` about the repository of `cwd`; null until it comes, outside a repository or with no `cwd`.
  * Asked again whenever `moment` changes, and every `everyMs` while the window is in front, for what Claude and editors
- * write. The same answer keeps its identity.
+ * write, but never while the answer before is still on its way: a large repository can take longer than that. The same
+ * answer keeps its identity.
  */
 function useGit<T>(command: string, cwd: string | null, moment: string, everyMs: number): T | null {
   const [read, setRead] = useState<{ cwd: string; text: string; answer: T | null } | null>(null);
+  const last = useRef(Promise.resolve());
   useEffect(() => {
     if (cwd === null) return undefined;
     let disposed = false;
-    let busy = false;
+    let waiting = false;
+    const ask = async (): Promise<void> => {
+      if (disposed) return;
+      const answer = await invoke<T | null>(command, { cwd });
+      if (disposed) return;
+      const text = JSON.stringify(answer);
+      setRead((before) => (before?.cwd === cwd && before.text === text ? before : { cwd, text, answer }));
+    };
     const update = (): void => {
-      if (busy) return;
-      busy = true;
-      invoke<T | null>(command, { cwd })
-        .then((answer) => {
-          if (disposed) return;
-          const text = JSON.stringify(answer);
-          setRead((last) => (last?.cwd === cwd && last.text === text ? last : { cwd, text, answer }));
-        })
+      if (waiting) return;
+      waiting = true;
+      last.current = last.current
+        .then(ask)
         .catch(logFailure(command))
         .finally(() => {
-          busy = false;
+          waiting = false;
         });
     };
     update();

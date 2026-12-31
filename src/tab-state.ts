@@ -763,7 +763,8 @@ export function titleCwd(raw: string): string | null {
     return null;
   }
   const rest = raw.slice(TITLE_PREFIX.length);
-  const separator = rest.indexOf("|");
+  // A folder may have a bar in its name; the shell takes them out of the branch.
+  const separator = rest.lastIndexOf("|");
   const cwd = separator < 0 ? rest : rest.slice(0, separator);
   return isSafeCwd(cwd) ? cwd : null;
 }

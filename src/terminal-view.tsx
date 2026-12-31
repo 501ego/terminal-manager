@@ -1718,7 +1718,7 @@ export function TerminalPane({
       )}
       {settings.promptChips && shellInfo !== null && cwd !== null && (
         <PromptChips
-          host={chipHost}
+          host={visible ? chipHost : null}
           shown={settings.chips}
           cwd={cwd}
           branch={branch}

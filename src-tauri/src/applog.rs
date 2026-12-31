@@ -298,10 +298,15 @@ pub(crate) fn start_watchdog() {
 mod tests {
     use super::*;
 
-    /// Points the process-global log at a per-process temp dir, once for all tests.
+    /// Points the process-global log at a temp folder, once for all tests. No test is the last one, so none can delete it:
+    /// it is the same in every run, and each starts it empty.
     fn log_path() -> PathBuf {
-        let dir = DIR.get_or_init(|| std::env::temp_dir().join(format!("tm-applog-test-{}", std::process::id())));
-        fs::create_dir_all(dir).unwrap();
+        let dir = DIR.get_or_init(|| {
+            let dir = std::env::temp_dir().join("tm-applog-test");
+            let _ = fs::remove_dir_all(&dir);
+            fs::create_dir_all(&dir).unwrap();
+            dir
+        });
         dir.join(LOG_FILE)
     }
 
@@ -375,11 +380,15 @@ mod tests {
             try_write("WARN", "test", "try-write-marker-held");
         }
 
-        try_write("WARN", "test", "try-write-marker-free");
+        // Another test may hold the lock for a moment.
+        let written = (0..200).any(|_| {
+            try_write("WARN", "test", "try-write-marker-free");
+            std::thread::sleep(Duration::from_millis(5));
+            log_text().contains("try-write-marker-free")
+        });
 
-        let actual = log_text();
-        assert!(!actual.contains("try-write-marker-held"));
-        assert!(actual.contains("try-write-marker-free"));
+        assert!(written);
+        assert!(!log_text().contains("try-write-marker-held"));
     }
 
     #[test]

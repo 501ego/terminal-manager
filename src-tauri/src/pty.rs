@@ -18,6 +18,8 @@ const FLUSH_MIN: usize = 4096;
 const CAP: usize = 65536;
 const IDLE: Duration = Duration::from_millis(5);
 const MAIN_WINDOW: &str = "main";
+/// Goes to the end of the line and deletes it, whatever was typed.
+const CLEAR_LINE: &str = "\x05\x15";
 /// Chunks read from a terminal that may wait for the window; past them the terminal is not read, and its program waits.
 const READ_AHEAD: usize = 16;
 /// Most output the window may hold without having drawn it (see `Backlog`).
@@ -71,7 +73,9 @@ impl Backlog {
 /// Control characters are dropped from what it prints: a `.git/HEAD` or a folder name from someone else could
 /// carry escape sequences. The branch keeps printable characters only. The folder must stay a real path, so it loses
 /// only control characters: in the C locale, or after an invalid byte, bash does not see C1 (U+0080-U+009F) as one.
-pub(crate) const BASH_TITLE_HOOK: &str = r#"__tm_x=$?; history -a; [[ -n $__tm_t ]] || { __tm_t=1; __tm_title() { local d=$PWD h=; while [ -n "$d" ]; do [ -f "$d/.git/HEAD" ] && { read -r h < "$d/.git/HEAD"; break; }; d=${d%/*}; done; case $h in 'ref: refs/heads/'*) h=${h#ref: refs/heads/};; *) h=${h:0:7};; esac; __tm_b=${h//[^[:print:]]/}; printf '\033]0;TM|%s|%s\007' "${PWD//[[:cntrl:]]/}" "$__tm_b"; }; for __tm_c in cd pushd popd; do declare -F $__tm_c >/dev/null || eval "$__tm_c() { builtin $__tm_c \"\$@\" || return; (( BASH_SUBSHELL )) || __tm_title; }"; done; }; __tm_title; printf '\033]133;D;%s\007\033]133;A\007' "$__tm_x""#;
+/// The branch loses its `|` too, so that the last one of the title is always the one before it.
+/// In a git worktree or a submodule `.git` is a file that says where the real one is.
+pub(crate) const BASH_TITLE_HOOK: &str = r#"__tm_x=$?; history -a; [[ -n $__tm_t ]] || { __tm_t=1; __tm_title() { local d=$PWD g= h=; while [ -n "$d" ]; do g=$d/.git; [ -f "$g" ] && { read -r g < "$g"; g=${g#gitdir: }; [[ $g == /* || $g == ?:/* ]] || g=$d/$g; }; [ -f "$g/HEAD" ] && { read -r h < "$g/HEAD"; break; }; d=${d%/*}; done; case $h in 'ref: refs/heads/'*) h=${h#ref: refs/heads/};; *) h=${h:0:7};; esac; __tm_b=${h//[^[:print:]]/}; printf '\033]0;TM|%s|%s\007' "${PWD//[[:cntrl:]]/}" "${__tm_b//|/}"; }; for __tm_c in cd pushd popd; do declare -F $__tm_c >/dev/null || eval "$__tm_c() { builtin $__tm_c \"\$@\" || return; (( BASH_SUBSHELL )) || __tm_title; }"; done; }; __tm_title; printf '\033]133;D;%s\007\033]133;A\007' "$__tm_x""#;
 pub(crate) const PS1_INPUT_MARK: &str = r"[[ $PS1 == *'133;B'* ]] || PS1+='\[\e]133;B\a\]'";
 /// Variables of the Claude session that started the app, which its shells must not inherit.
 pub(crate) const INHERITED_SESSION_MARKERS: [&str; 10] = [
@@ -537,11 +541,15 @@ pub fn pty_write(app: AppHandle, id: u32, data: String, sessions: State<'_, Sess
     write_session(&sessions, id, data.as_bytes())
 }
 
-/// Types `claude <args>` into the shell of session `id`, for the Claude Code profile of the Claude session `like` (see
-/// `profiles::command_line`).
+/// Types `claude <args>` into the shell of session `id`, in place of what was being typed, for the Claude Code profile of
+/// the Claude session `like` (see `profiles::command_line`).
 fn type_claude(app: &AppHandle, sessions: &Sessions, id: u32, like: Option<&str>, args: &str) -> Result<(), String> {
     let shell = sessions.lock()?.get(&id).ok_or_else(|| missing(id))?.profile.clone();
-    let command = profiles::command_line(&shell, like.filter(|session| persist::is_uuid(session)), args)?;
+    let mut command = profiles::command_line(&shell, like.filter(|session| persist::is_uuid(session)), args)?;
+    // Those keys mean nothing to cmd.
+    if shell != "cmd" {
+        command.insert_str(0, CLEAR_LINE);
+    }
     log_input(app, id, command.as_bytes());
     write_session(sessions, id, command.as_bytes())
 }
@@ -903,6 +911,24 @@ mod profile_tests {
 
         assert!(actual.contains("-a\u{f1}|ma\u{f1}ana]0;x2J\x07\x1b]133;D;0\x07"), "{actual:?}");
         assert!(!actual.contains('\u{9b}'), "{actual:?}");
+    }
+
+    #[test]
+    fn bash_title_hook_reports_the_branch_of_a_worktree() {
+        let root = std::env::temp_dir().join(format!("tm-worktree-{}", std::process::id()));
+        for (name, link) in [("near", "../main/.git/worktrees/near".to_string()), ("far", root.join("main/.git/worktrees/far").to_string_lossy().replace('\\', "/"))] {
+            let real = root.join("main/.git/worktrees").join(name);
+            std::fs::create_dir_all(&real).unwrap();
+            std::fs::write(real.join("HEAD"), format!("ref: refs/heads/{name}|x\n")).unwrap();
+            std::fs::create_dir_all(root.join(name).join("src")).unwrap();
+            std::fs::write(root.join(name).join(".git"), format!("gitdir: {link}\n")).unwrap();
+        }
+        let script = r#"cd "$TM_DIR/near/src"; eval "$TM_HOOK"; cd "$TM_DIR/far""#;
+        let output = Command::new(BASH).args(["-c", script]).env("TM_DIR", &root).env("TM_HOOK", BASH_TITLE_HOOK).output().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+        let actual = String::from_utf8_lossy(&output.stdout);
+
+        assert!(actual.contains("/near/src|nearx\x07") && actual.contains("/far|farx\x07"), "{actual:?}");
     }
 
     /// What a bash prints that runs `script` with the prompt of `options` in `$TM_PROMPT`.
