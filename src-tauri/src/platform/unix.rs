@@ -187,12 +187,12 @@ pub(crate) fn shell_command(profile: &str, _cwd: Option<&str>) -> Result<(String
 }
 
 /// The variables that make the shell of `profile` report its prompt and folder, use 24-bit color and keep its history in
-/// `history`.
-pub(crate) fn shell_env(profile: &str, history: Option<&str>) -> Vec<(&'static str, String)> {
+/// `history`. `prompt` has the options of `pty::bash_marks`.
+pub(crate) fn shell_env(profile: &str, history: Option<&str>, prompt: &str) -> Vec<(&'static str, String)> {
     if profile != "bash" {
         return Vec::new();
     }
-    let mut env = pty::bash_marks();
+    let mut env = pty::bash_marks(prompt);
     // Without it programs such as Claude Code round their colors to the 256 of `TERM`.
     env.push(("COLORTERM", "truecolor".to_string()));
     env.extend(history.map(|path| ("HISTFILE", path.to_string())));
@@ -378,11 +378,11 @@ mod tests {
 
     #[test]
     fn shell_env_marks_the_prompt_and_adds_the_history_file_when_there_is_one() {
-        let keys = |history| shell_env("bash", history).into_iter().map(|(key, _)| key).collect::<Vec<_>>();
+        let keys = |history| shell_env("bash", history, "").into_iter().map(|(key, _)| key).collect::<Vec<_>>();
 
         assert_eq!(keys(None), ["PROMPT_COMMAND", "PS0", "COLORTERM"]);
         assert_eq!(keys(Some("/data/1.history")), ["PROMPT_COMMAND", "PS0", "COLORTERM", "HISTFILE"]);
-        assert!(shell_env("cmd", None).is_empty());
+        assert!(shell_env("cmd", None, "").is_empty());
     }
 
     #[test]

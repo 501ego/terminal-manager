@@ -14,6 +14,7 @@ mod persist;
 mod platform;
 mod profiles;
 mod pty;
+mod versions;
 
 /// Close interception switch; while unarmed every window close proceeds.
 #[derive(Default)]
@@ -186,6 +187,9 @@ pub fn run() {
             notify::notify,
             git::git_changes,
             git::git_diff,
+            git::git_branches,
+            versions::python_choices,
+            versions::node_choices,
             copy_text
         ]))
         .build(tauri::generate_context!())

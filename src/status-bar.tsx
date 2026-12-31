@@ -1,27 +1,13 @@
 import { useEffect, useState } from "react";
 import { getIdentifier, getVersion } from "@tauri-apps/api/app";
-import { invoke } from "@tauri-apps/api/core";
 import { formatDuration, type Profile } from "./tab-state";
 import { logFailure } from "./terminal-view";
 import { hostPath } from "./path-links";
 import { abbreviateHome, useHome } from "./home-path";
+import { ChangesButton, VIEW_CHANGES } from "./changes-button";
 import type { GitChanges } from "./git-changes";
+import { openFolder, openFolderInEditor } from "./open-folder";
 import { Icon } from "./icons";
-
-/** Repeated Ctrl+clicks within this window open the folder once. */
-const OPEN_FOLDER_COOLDOWN_MS = 1500;
-let openFolderReadyAt = 0;
-
-function openFolder(path: string): void {
-  const now = performance.now();
-  if (now < openFolderReadyAt) return;
-  openFolderReadyAt = now + OPEN_FOLDER_COOLDOWN_MS;
-  invoke("open_folder", { path }).catch(logFailure("open_folder"));
-}
-
-function openFolderInEditor(path: string): void {
-  invoke("open_folder_in_editor", { path }).catch(logFailure("open_folder_in_editor"));
-}
 
 /** Whether Ctrl is held, tracked on the window in the capture phase (the terminal may stop key events) so the path
  * looks clickable only then. */
@@ -56,6 +42,8 @@ export function StatusBar({
   done,
   onShow,
   onSlot,
+  hideFolder,
+  hideBranch,
   changes,
   onChanges,
 }: Readonly<{
@@ -66,6 +54,9 @@ export function StatusBar({
   done: readonly string[];
   onShow: (id: string) => void;
   onSlot: (element: HTMLElement | null) => void;
+  /** The prompt of the tab already shows them. */
+  hideFolder: boolean;
+  hideBranch: boolean;
   /** How much the repository of the tab changed; null outside one. */
   changes: GitChanges | null;
   onChanges: () => void;
@@ -86,7 +77,7 @@ export function StatusBar({
     <div className="status-bar">
       {tab !== undefined && (
         <>
-          {tab.cwd !== null && (
+          {tab.cwd !== null && !hideFolder && (
             <span
               className={ctrlHeld ? "status-bar-path status-bar-path-link" : "status-bar-path"}
               title={`${tab.cwd}\nCtrl+click to open the folder`}
@@ -99,17 +90,11 @@ export function StatusBar({
               <span>{abbreviateHome(tab.cwd, home)}</span>
             </span>
           )}
-          {tab.branch !== null && (
+          {tab.branch !== null && !hideBranch && (
             <span className="status-bar-branch" title="Git branch">
               <Icon name="branch" size={13} />
               {tab.branch}
-              {changes !== null && (
-                <button type="button" className="status-bar-changes" title="View changes (Ctrl+Shift+G)" onClick={onChanges}>
-                  ± {changes.files}
-                  {changes.added > 0 && <i>+{changes.added}</i>}
-                  {changes.removed > 0 && <b>−{changes.removed}</b>}
-                </button>
-              )}
+              {changes !== null && <ChangesButton changes={changes} title={VIEW_CHANGES} onClick={onChanges} />}
             </span>
           )}
           <span className="status-bar-profile">{profiles.find(([id]) => id === tab.profile)?.[1] ?? tab.profile}</span>

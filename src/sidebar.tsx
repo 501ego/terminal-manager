@@ -85,6 +85,7 @@ function SectionHeader({
           style={{ height: 22, minWidth: 0, flexGrow: 1 }}
           autoFocus
           defaultValue={section.name}
+          onFocus={(event) => event.currentTarget.select()}
           onKeyDown={(event) => {
             if (event.key === "Enter") commit(event.currentTarget.value);
             if (event.key === "Escape") {

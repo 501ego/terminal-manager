@@ -126,6 +126,54 @@ pub fn git_diff(cwd: String) -> Option<Diff> {
     Some(Diff { root: root.to_string_lossy().into_owned(), patch, truncated, new_files })
 }
 
+/// A branch, and how long ago its last commit was made, as in `3 days ago`.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Branch {
+    name: String,
+    when: String,
+}
+
+/// The branches of a repository, those with the newest commits first.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct Branches {
+    current: Option<String>,
+    local: Vec<Branch>,
+    /// Those of a remote that no local branch has the name of, as `origin/x`.
+    remote: Vec<Branch>,
+}
+
+const MAX_BRANCHES: &str = "--count=1000";
+
+/// Reads lines of `HEAD mark, NUL, ref, NUL, age`.
+fn parse_branches(text: &str) -> Branches {
+    let mut found = Branches::default();
+    for line in text.lines() {
+        let mut fields = line.split('\0');
+        let (Some(head), Some(name), Some(when)) = (fields.next(), fields.next(), fields.next()) else { continue };
+        let branch = |name: &str| Branch { name: name.to_string(), when: when.to_string() };
+        if let Some(name) = name.strip_prefix("refs/heads/") {
+            if head == "*" {
+                found.current = Some(name.to_string());
+            }
+            found.local.push(branch(name));
+        } else if let Some(name) = name.strip_prefix("refs/remotes/").filter(|name| !name.ends_with("/HEAD")) {
+            found.remote.push(branch(name));
+        }
+    }
+    let local = &found.local;
+    found.remote.retain(|remote| remote.name.split_once('/').is_some_and(|(_, name)| local.iter().all(|branch| branch.name != name)));
+    found
+}
+
+/// The branches of the repository of the folder `cwd`; `None` outside one.
+#[tauri::command(async)]
+pub fn git_branches(cwd: String) -> Option<Branches> {
+    let root = repository(&cwd)?;
+    let format = "--format=%(HEAD)%00%(refname)%00%(committerdate:relative)";
+    let listed = git(&root, &["for-each-ref", "--sort=-committerdate", MAX_BRANCHES, format, "refs/heads", "refs/remotes"])?;
+    Some(parse_branches(&String::from_utf8_lossy(&listed)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +183,21 @@ mod tests {
         assert_eq!(parse_shortstat(" 3 files changed, 40 insertions(+), 2 deletions(-)\n"), Changes { files: 3, added: 40, removed: 2 });
         assert_eq!(parse_shortstat(" 1 file changed, 1 deletion(-)"), Changes { files: 1, added: 0, removed: 1 });
         assert_eq!(parse_shortstat(""), Changes::default());
+    }
+
+    #[test]
+    fn parse_branches_leaves_out_remote_ones_that_are_also_local() {
+        let text = "*\0refs/heads/main\x002 days ago\n \0refs/heads/fix/x\x003 weeks ago\n \0refs/remotes/origin/HEAD\x002 days ago\n \0refs/remotes/origin/fix/x\x003 weeks ago\n \0refs/remotes/origin/new\x001 hour ago\n";
+        let branch = |name: &str, when: &str| Branch { name: name.into(), when: when.into() };
+
+        assert_eq!(
+            parse_branches(text),
+            Branches {
+                current: Some("main".into()),
+                local: vec![branch("main", "2 days ago"), branch("fix/x", "3 weeks ago")],
+                remote: vec![branch("origin/new", "1 hour ago")],
+            }
+        );
     }
 
     #[test]

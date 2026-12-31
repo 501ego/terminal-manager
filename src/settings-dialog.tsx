@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { Icon, Keys, type IconName } from "./icons";
 import { installedFonts } from "./installed-fonts";
 import type { Profile } from "./tab-state";
-import { FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, zoomed, type Settings } from "./settings";
+import { CHIP_NAMES, FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, zoomed, type ChipName, type Settings } from "./settings";
 import { THEMES, type ThemeId } from "./themes";
 
 function Card({ title, children }: Readonly<{ title?: string; children: ReactNode }>) {
@@ -80,6 +80,24 @@ function Choice<T extends string | number>({
         ))}
       </select>
     </label>
+  );
+}
+
+const CHIP_LABELS: Record<ChipName, string> = { user: "User", python: "Python", node: "Node.js", folder: "Folder", git: "Git" };
+
+/** The chips of the prompt, each on or off. */
+function ChipsShown({ value, onChange }: Readonly<{ value: readonly ChipName[]; onChange: (value: ChipName[]) => void }>) {
+  return (
+    <div className="set-row" role="group" aria-label="Chips shown">
+      <RowText label="Chips shown" />
+      <span className="segments">
+        {CHIP_NAMES.map((name) => (
+          <button key={name} type="button" aria-pressed={value.includes(name)} onClick={() => onChange(CHIP_NAMES.filter((other) => value.includes(other) !== (other === name)))}>
+            {CHIP_LABELS[name]}
+          </button>
+        ))}
+      </span>
+    </div>
   );
 }
 
@@ -247,6 +265,16 @@ export function SettingsDialog({
             value={settings.commandSeparator}
             options={[["off", "Off"], ["left", "Left"], ["center", "Center"], ["right", "Right"]]}
             onChange={set("commandSeparator")}
+          />
+        </Card>
+        <Card title="Prompt of Bash">
+          <Switch label="Chips with menus" help="Instead of your own prompt, in the tabs you open from now on" checked={settings.promptChips} onChange={set("promptChips")} />
+          {settings.promptChips && <ChipsShown value={settings.chips} onChange={set("chips")} />}
+          <Switch
+            label="Start the Python environment of the folder"
+            help="A .venv, venv or env made on this computer, in the tabs you open from now on"
+            checked={settings.autoVenv}
+            onChange={set("autoVenv")}
           />
         </Card>
         <Card title="Mouse and clipboard">

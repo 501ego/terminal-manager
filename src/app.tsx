@@ -215,6 +215,8 @@ export function App() {
   const [dropPreview, setDropPreview] = useState<DropTarget | null>(null);
   const [agentNotice, setAgentNotice] = useState<{ text: string } | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
+  // The tabs whose shell draws the prompt of the app.
+  const [chipTabs, setChipTabs] = useState<ReadonlySet<string>>(new Set());
   const [reviewWide, setReviewWide] = useState(false);
   const [reviewShare, setReviewShare] = useState(45);
   const [closedNotice, setClosedNotice] = useState<string | null>(null);
@@ -693,7 +695,9 @@ export function App() {
   // Not in WSL, whose git is another one.
   const repository = activeTab === undefined || activeTab.branch === null || activeTab.profile.startsWith("wsl:") ? null : activeTab.cwd;
   const gitMoment = `${activeTab?.lastExit} ${activeTab?.lastDurationMs} ${activeTab?.claudeBusy}`;
-  const changes = useGitChanges(repository, gitMoment);
+  // While Claude runs there is no prompt to show them.
+  const chipsHere = activeTab !== undefined && shownSettings.promptChips && chipTabs.has(activeTab.id) && activeTab.claudeActive !== true ? shownSettings.chips : [];
+  const changes = useGitChanges(chipsHere.includes("git") ? null : repository, gitMoment);
   // Claude takes a file after an @; a shell, its path.
   const attachFile = (path: string): void => {
     if (activeTab === undefined) return;
@@ -982,7 +986,9 @@ export function App() {
                       claudeTitle={tab.claudeTitle ?? null}
                       claudeActive={tab.claudeActive === true}
                       runningSessions={runningSessions}
+                      takenSessions={state.tabs.flatMap((other) => (other.id !== tab.id && other.claudeSession !== null ? [other.claudeSession] : [])).join(",")}
                       commandRunning={tab.commandRunning === true}
+                      branch={tab.branch}
                       startCommand={tab.startCommand}
                       visible={shown}
                       focused={tab.id === activeId}
@@ -1015,6 +1021,8 @@ export function App() {
                       onSplit={(dir) => dispatch({ type: "split", id: tab.id, dir })}
                       onClosePane={() => guardedDispatch({ type: "close", id: tab.id })}
                       onOpenDoc={(path, line) => dispatch({ type: "openDoc", sourceId: tab.id, path, line })}
+                      onChips={() => setChipTabs((ids) => (ids.has(tab.id) ? ids : new Set([...ids, tab.id])))}
+                      onChanges={() => setReviewOpen((open) => !open)}
                     />
                   )}
                   {tab.doc !== undefined && isTextPath(tab.doc) && (
@@ -1161,6 +1169,8 @@ export function App() {
           done={signalled("done")}
           onShow={(id) => dispatch({ type: "activate", id })}
           onSlot={setResumeSlot}
+          hideFolder={chipsHere.includes("folder")}
+          hideBranch={chipsHere.includes("git")}
           changes={changes}
           onChanges={() => setReviewOpen((open) => !open)}
         />

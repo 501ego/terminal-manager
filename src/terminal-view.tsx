@@ -28,6 +28,8 @@ import { noteOutput } from "./output-clock";
 import { watchPrompt } from "./shell-prompt";
 import { watchCommands } from "./command-blocks";
 import { stepsTo } from "./click-cursor";
+import { PromptChips } from "./prompt-chips";
+import { promptInfo, type PromptInfo } from "./prompt-info";
 import { oscProgress, type Progress } from "./progress";
 import { debugEnabled, debugLog, debugOnChange } from "./debug-log";
 import {
@@ -71,7 +73,9 @@ const AUTO_POPUP_MIN_ITEMS = 2;
 export const NOTICE_MS = 3000;
 /** How long the size of a pane stays shown after its last change. */
 const SIZE_MS = 700;
-const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker, .close-dialog";
+const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker, .close-dialog, .chip-menu";
+/** Goes to the end of the line and deletes it, whatever was typed. */
+const CLEAR_LINE = "\x05\x15";
 /** Ctrl+_, the undo of Claude Code. Its Ctrl+Z leaves it stopped behind the shell, which looks like a crash. */
 const CLAUDE_UNDO = "\x1f";
 
@@ -84,6 +88,8 @@ export interface PaneActions {
   pasteFiles: (paths: readonly string[]) => void;
   /** Types `text` as it is. */
   type: (text: string) => void;
+  /** Runs `command` in the shell, in place of the line being typed. */
+  run: (command: string) => void;
 }
 
 /** The actions of every mounted terminal, by tab id. */
@@ -436,7 +442,7 @@ function handleShortcut(
  * `titleBranch`) through `onBranch`. A tab with a `claudeSession`, or that never had one (`offerFolder`), offers a bar that resumes a session, shown once
  * the shell has shown its first prompt and portaled into `resumeSlot` only while the pane is `focused`:
  * that session while `cwd` is the project folder it belongs to, else the newest session of the folder of `cwd`
- * that is not in `runningSessions` (`claude_resume_target`), or no bar when the folder has none.
+ * that is not in `runningSessions` nor `takenSessions` (`claude_resume_target`), or no bar when the folder has none.
  * The bar hides while a Claude session or any other command runs in the pane (`claudeActive`, `commandRunning`), so
  * its resume is never typed into a running program, and comes back as soon as it ends; a resume
  * cancelled before the session starts brings the button back when the shell prompt returns. Dismissing the tab's
@@ -463,7 +469,9 @@ export function TerminalPane({
   claudeTitle,
   claudeActive,
   runningSessions,
+  takenSessions,
   commandRunning,
+  branch,
   startCommand,
   visible,
   focused,
@@ -484,6 +492,8 @@ export function TerminalPane({
   onSplit,
   onClosePane,
   onOpenDoc,
+  onChips,
+  onChanges,
 }: Readonly<{
   profile: string;
   tab: string;
@@ -496,7 +506,10 @@ export function TerminalPane({
   claudeActive: boolean;
   /** Ids of the Claude sessions running in any tab, comma-joined; the bar never offers one of them. */
   runningSessions: string;
+  /** Ids of the sessions that belong to the other tabs, running or not; the bar never offers one as that of the folder. */
+  takenSessions: string;
   commandRunning: boolean;
+  branch: string | null;
   startCommand: StartCommand | undefined;
   visible: boolean;
   focused: boolean;
@@ -519,6 +532,10 @@ export function TerminalPane({
   onSplit: (dir: "row" | "column") => void;
   onClosePane: () => void;
   onOpenDoc: (path: string, line?: number) => void;
+  /** The shell draws the prompt of the app, with its chips. */
+  onChips: () => void;
+  /** The count of changes of the prompt was clicked. */
+  onChanges: () => void;
 }>) {
   const containerRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<Terminal | null>(null);
@@ -543,6 +560,7 @@ export function TerminalPane({
   const onStartCommandDoneRef = useRef(onStartCommandDone);
   const onClosePaneRef = useRef(onClosePane);
   const onOpenDocRef = useRef(onOpenDoc);
+  const onChipsRef = useRef(onChips);
   const visibleRef = useRef(visible);
   const focusedRef = useRef(focused);
   const settingsRef = useRef(settings);
@@ -556,6 +574,8 @@ export function TerminalPane({
   const [suggestView, setSuggestView] = useState<SuggestView | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [size, setSize] = useState<string | null>(null);
+  const [chipHost, setChipHost] = useState<HTMLElement | null>(null);
+  const [shellInfo, setShellInfo] = useState<{ info: PromptInfo; prompts: number } | null>(null);
   useEffect(() => {
     if (size === null) return undefined;
     const timer = window.setTimeout(() => setSize(null), SIZE_MS);
@@ -598,6 +618,7 @@ export function TerminalPane({
   onStartCommandDoneRef.current = onStartCommandDone;
   onClosePaneRef.current = onClosePane;
   onOpenDocRef.current = onOpenDoc;
+  onChipsRef.current = onChips;
   visibleRef.current = visible;
   focusedRef.current = focused;
 
@@ -736,6 +757,36 @@ export function TerminalPane({
       copyText(text)
         .then(() => showNotice(`Copied ${lines} ${lines === 1 ? "line" : "lines"} of output`))
         .catch(logFailure("copy_output"));
+    };
+    let chips: IDecoration | undefined;
+    /** Whether the shell draws the prompt of the app. */
+    let ownPrompt = false;
+    const removeChips = (): void => {
+      chips?.dispose();
+      chips = undefined;
+      setChipHost(null);
+    };
+    // Over the line the shell printed for them, and the blank one above it unless some output ended there.
+    const placeChips = (): void => {
+      removeChips();
+      const { baseY, cursorY, type } = term.buffer.active;
+      if (type !== "normal") return;
+      const blank = term.buffer.active.getLine(baseY + cursorY - 1)?.translateToString(true) === "";
+      const marker = term.registerMarker(blank ? -1 : 0);
+      const placed = term.registerDecoration({ marker, width: term.cols, height: blank ? 2 : 1, layer: "top" });
+      chips = placed;
+      placed?.onDispose(() => marker.dispose());
+      placed?.onRender((element) => {
+        if (chips !== placed || element.classList.contains("tm-chips")) return;
+        element.classList.add("tm-chips");
+        element.classList.toggle("tm-chips-blank", blank);
+        // Not a selection of text, and the keyboard stays where it is.
+        element.addEventListener("mousedown", (event) => {
+          event.stopPropagation();
+          event.preventDefault();
+        });
+        setChipHost(element);
+      });
     };
     let progress: Progress | null = null;
     const setProgress = (next: Progress | null): void => {
@@ -1143,6 +1194,19 @@ export function TerminalPane({
         setProgress(next);
         return true;
       }),
+      // The prompt of the app: what it knows of the shell, then where its first line is. Not from a running program.
+      term.parser.registerOscHandler(7771, (data) => {
+        if (pendingStart !== null) return true;
+        if (data === "P") {
+          ownPrompt = true;
+          placeChips();
+          onChipsRef.current();
+          return true;
+        }
+        const info = promptInfo(data);
+        if (info !== null) setShellInfo((last) => ({ info, prompts: (last?.prompts ?? 0) + 1 }));
+        return true;
+      }),
       term.parser.registerOscHandler(133, (data) => {
         if (debugEnabled()) {
           const { cursorX, cursorY, baseY, viewportY, type } = term.buffer.active;
@@ -1152,6 +1216,7 @@ export function TerminalPane({
           );
         }
         if (data === "C") {
+          removeChips();
           if (sessionRef.current !== null) {
             pendingStart = performance.now();
             blocks.onOutput();
@@ -1190,9 +1255,12 @@ export function TerminalPane({
         void logLine("INFO", "ui", `command session=${sessionRef.current} exit=${exit} ms=${Math.round(ms)}`);
         const separator = settingsRef.current.commandSeparator;
         if (separator !== "off") {
+          const afterText = term.buffer.active.cursorX > 0;
           term.registerDecoration({ marker: term.registerMarker(0), width: term.cols })?.onRender((element) => {
             element.classList.add("tm-sep", `tm-sep-${separator}`, exit === 0 ? "tm-sep-ok" : "tm-sep-fail");
-            element.classList.toggle("tm-sep-edge", linuxShell);
+            // The prompt of the app has a blank row above it.
+            element.classList.toggle("tm-sep-edge", linuxShell && !ownPrompt);
+            element.classList.toggle("tm-sep-below", afterText);
           });
         }
         onCommandRef.current(exit, ms);
@@ -1244,7 +1312,8 @@ export function TerminalPane({
     const onPress = (event: MouseEvent): void => {
       const plain = event.button === 0 && event.detail === 1 && !event.ctrlKey && !event.shiftKey && !event.altKey && !event.metaKey;
       const hadFocus = document.hasFocus() && document.activeElement === term.textarea;
-      press = plain && hadFocus && !term.hasSelection() ? { x: event.clientX, y: event.clientY } : null;
+      const onChip = event.target instanceof Element && event.target.closest(".tm-chips") !== null;
+      press = plain && !onChip && hadFocus && !term.hasSelection() ? { x: event.clientX, y: event.clientY } : null;
     };
     const onRelease = (event: MouseEvent): void => {
       const from = press;
@@ -1285,6 +1354,14 @@ export function TerminalPane({
         if (id === null) return;
         lineCountable = false;
         pastePath(id, text, term.modes.bracketedPasteMode);
+        term.focus();
+      },
+      run: (command) => {
+        const id = sessionRef.current;
+        // A program that runs would take it as its input.
+        if (id === null || pendingStart !== null || !PLAIN_INPUT.test(command)) return;
+        dropAnchor();
+        writeInput(id, `${CLEAR_LINE}${command}\r`);
         term.focus();
       },
     });
@@ -1366,6 +1443,7 @@ export function TerminalPane({
           cwd,
           cols: term.cols,
           rows: term.rows,
+          prompt: `${initial.promptChips ? "c" : ""}${initial.autoVenv ? "v" : ""}`,
           onOutput,
           onExit: exitChannel,
         });
@@ -1505,11 +1583,15 @@ export function TerminalPane({
   const [target, setTarget] = useState<{ key: string; id: string; title: string | null } | null>(null);
   // A session of another tab whose offer the user dismissed in this pane.
   const [dismissedId, setDismissedId] = useState<string | null>(null);
-  const resumeKey = cwd === null || (claudeSession === null && !offerFolder) ? null : `${claudeSession ?? ""}\n${cwd}\n${runningSessions}`;
+  const resumeKey = cwd === null || (claudeSession === null && !offerFolder) ? null : `${claudeSession ?? ""}\n${cwd}\n${runningSessions}\n${takenSessions}`;
   useEffect(() => {
     if (cwd === null || resumeKey === null || claudeActive) return;
     let stale = false;
-    const exclude = runningSessions === "" ? [] : runningSessions.split(",");
+    const exclude = [
+      ...runningSessions.split(","),
+      // Its own session, if another tab also has it, is still its own.
+      ...takenSessions.split(",").filter((id) => id !== claudeSession),
+    ];
     invoke<{ id: string; title: string | null } | null>("claude_resume_target", {
       session: claudeSession,
       cwd: hostPath(profile, cwd),
@@ -1527,7 +1609,7 @@ export function TerminalPane({
     return () => {
       stale = true;
     };
-  }, [claudeSession, cwd, resumeKey, runningSessions, claudeActive, profile, tab]);
+  }, [claudeSession, cwd, resumeKey, runningSessions, takenSessions, claudeActive, profile, tab]);
   const offer = target !== null && target.key === resumeKey && target.id !== dismissedId ? target : null;
   const offerTitle = offer === null ? null : offer.id === claudeSession ? claudeTitle : offer.title;
 
@@ -1621,6 +1703,20 @@ export function TerminalPane({
             termRef.current?.clearSelection();
             termRef.current?.focus();
           }}
+        />
+      )}
+      {settings.promptChips && shellInfo !== null && cwd !== null && (
+        <PromptChips
+          host={chipHost}
+          shown={settings.chips}
+          cwd={cwd}
+          branch={branch}
+          info={shellInfo.info}
+          moment={String(shellInfo.prompts)}
+          onRun={(command) => paneActions.get(tab)?.run(command)}
+          onRefused={() => showNotice("That name has characters a command cannot carry")}
+          onChanges={onChanges}
+          onLeave={() => termRef.current?.focus()}
         />
       )}
       {size !== null && <div className="pane-size">{size}</div>}

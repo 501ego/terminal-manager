@@ -13,6 +13,12 @@ export const MIN_CONTRASTS = [1, 3, 4.5] as const;
 /** What may show a desktop notification: nothing, long commands, or also a Claude that waits or finished. */
 export const NOTIFY_LEVELS = ["off", "commands", "all"] as const;
 
+/** What the prompt of the app can show, in its order. */
+export const CHIP_NAMES = ["user", "python", "node", "folder", "git"] as const;
+
+/** One entry of `CHIP_NAMES`. */
+export type ChipName = (typeof CHIP_NAMES)[number];
+
 /** User preferences persisted in `settings.json`. */
 export type Settings = {
   defaultProfile: string | null;
@@ -42,6 +48,12 @@ export type Settings = {
   clickMovesCursor: boolean;
   /** What shows a desktop notification while the window is not in front. */
   notify: (typeof NOTIFY_LEVELS)[number];
+  /** Replaces the prompt of bash with chips that open menus; the tabs opened after a change follow it. */
+  promptChips: boolean;
+  /** The chips shown, in the order of `CHIP_NAMES`. */
+  chips: readonly ChipName[];
+  /** Starts the Python environment of a folder on entering it (bash only, see `prompt.bash`). */
+  autoVenv: boolean;
   /** Writes a verbose trace (suggestions, shell markers, Claude events, paste) to `debug.log`; for diagnosing bugs. */
   debugLog: boolean;
 };
@@ -67,6 +79,9 @@ export const DEFAULT_SETTINGS: Settings = {
   tabDetails: true,
   clickMovesCursor: true,
   notify: "all",
+  promptChips: true,
+  chips: ["python", "node", "folder", "git"],
+  autoVenv: true,
   debugLog: false,
 };
 
@@ -143,6 +158,10 @@ function themeOr(value: unknown, fallback: ThemeId): ThemeId {
   );
 }
 
+function chipsOr(value: unknown): readonly ChipName[] {
+  return Array.isArray(value) ? CHIP_NAMES.filter((name) => value.includes(name)) : DEFAULT_SETTINGS.chips;
+}
+
 /** Parses `settings.json` text; never throws, falling back to the default of every missing or invalid field. */
 export function parseSettings(raw: string | null): Settings {
   const doc = raw === null ? null : parseDoc(raw);
@@ -169,6 +188,9 @@ export function parseSettings(raw: string | null): Settings {
     tabDetails: booleanOr(doc.tabDetails, DEFAULT_SETTINGS.tabDetails),
     clickMovesCursor: booleanOr(doc.clickMovesCursor, DEFAULT_SETTINGS.clickMovesCursor),
     notify: oneOf(doc.notify, NOTIFY_LEVELS, DEFAULT_SETTINGS.notify),
+    promptChips: booleanOr(doc.promptChips, DEFAULT_SETTINGS.promptChips),
+    chips: chipsOr(doc.chips),
+    autoVenv: booleanOr(doc.autoVenv, DEFAULT_SETTINGS.autoVenv),
     debugLog: booleanOr(doc.debugLog, DEFAULT_SETTINGS.debugLog),
   };
 }

@@ -24,6 +24,10 @@ Copia experimental de Terminal Manager. Tiene su propio nombre, icono de versió
 | Estrella de Claude animada; se detiene cuando Claude termina, aunque deje un proceso corriendo | A la vista | — | `new settings` |
 | `Ctrl+Z` deshace en Claude en vez de suspenderlo | Dentro de Claude | — | `new settings` |
 | Panel de cambios de git | `Ctrl+Shift+G`, o clic en `±` abajo. El clip escribe la ruta en la terminal; un número de línea abre VS Code | — | `changes panel` |
+| Chips en el prompt de bash: Python, Node, carpeta, rama y cambios | Clic en un chip: cambiar de versión, carpeta o rama, crear rama o `.venv`. Escribe para buscar | Ajustes, Terminal, Chips with menus | `chips in the prompt` |
+| Entorno de Python automático | Entra a una carpeta con `.venv`, `venv` o `env`; se apaga al salir. Si haces `deactivate`, no vuelve hasta que salgas y entres | Start the Python environment of the folder | `chips in the prompt` |
+| Botones de los avisos del mismo ancho; renombrar selecciona todo | Borrar una sección; doble clic en una pestaña o sección | — | `chips in the prompt` |
+| No se ofrece una sesión de Claude que ya es de otra pestaña | Dos pestañas en la misma carpeta | — | `chips in the prompt` |
 | Carpeta y rama bajo cada pestaña | A la vista | Folder and git branch under each tab | `visual redesign` |
 | Números de pestaña | Mantén `Ctrl` un momento | — | `visual redesign` |
 | Vista previa de temas | `Ctrl+K`, escribe `theme` y muévete con las flechas | — | `visual redesign` |

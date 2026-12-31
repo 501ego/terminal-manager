@@ -117,6 +117,7 @@ export function TabRow({
             style={{ height: 24 }}
             autoFocus
             defaultValue={tab.title}
+            onFocus={(event) => event.currentTarget.select()}
             onKeyDown={onRenameKey}
             onBlur={(event) => commit(event.currentTarget.value)}
           />

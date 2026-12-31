@@ -25,7 +25,7 @@ const MAIN_WINDOW: &str = "main";
 /// Control characters are dropped from what it prints: a `.git/HEAD` or a folder name from someone else could
 /// carry escape sequences. The branch keeps printable characters only. The folder must stay a real path, so it loses
 /// only control characters: in the C locale, or after an invalid byte, bash does not see C1 (U+0080-U+009F) as one.
-pub(crate) const BASH_TITLE_HOOK: &str = r#"__tm_x=$?; history -a; [[ -n $__tm_t ]] || { __tm_t=1; __tm_title() { local d=$PWD h=; while [ -n "$d" ]; do [ -f "$d/.git/HEAD" ] && { read -r h < "$d/.git/HEAD"; break; }; d=${d%/*}; done; case $h in 'ref: refs/heads/'*) h=${h#ref: refs/heads/};; *) h=${h:0:7};; esac; printf '\033]0;TM|%s|%s\007' "${PWD//[[:cntrl:]]/}" "${h//[^[:print:]]/}"; }; for __tm_c in cd pushd popd; do declare -F $__tm_c >/dev/null || eval "$__tm_c() { builtin $__tm_c \"\$@\" || return; (( BASH_SUBSHELL )) || __tm_title; }"; done; }; __tm_title; printf '\033]133;D;%s\007\033]133;A\007' "$__tm_x""#;
+pub(crate) const BASH_TITLE_HOOK: &str = r#"__tm_x=$?; history -a; [[ -n $__tm_t ]] || { __tm_t=1; __tm_title() { local d=$PWD h=; while [ -n "$d" ]; do [ -f "$d/.git/HEAD" ] && { read -r h < "$d/.git/HEAD"; break; }; d=${d%/*}; done; case $h in 'ref: refs/heads/'*) h=${h#ref: refs/heads/};; *) h=${h:0:7};; esac; __tm_b=${h//[^[:print:]]/}; printf '\033]0;TM|%s|%s\007' "${PWD//[[:cntrl:]]/}" "$__tm_b"; }; for __tm_c in cd pushd popd; do declare -F $__tm_c >/dev/null || eval "$__tm_c() { builtin $__tm_c \"\$@\" || return; (( BASH_SUBSHELL )) || __tm_title; }"; done; }; __tm_title; printf '\033]133;D;%s\007\033]133;A\007' "$__tm_x""#;
 pub(crate) const PS1_INPUT_MARK: &str = r"[[ $PS1 == *'133;B'* ]] || PS1+='\[\e]133;B\a\]'";
 /// Variables of the Claude session that started the app, which its shells must not inherit.
 pub(crate) const INHERITED_SESSION_MARKERS: [&str; 10] = [
@@ -191,11 +191,23 @@ fn wait_loop(mut child: Box<dyn Child + Send + Sync>, id: u32, app: AppHandle, o
     }
 }
 
-/// The variables that make a bash report its prompt, folder, branch and commands (see `BASH_TITLE_HOOK`).
-pub(crate) fn bash_marks() -> Vec<(&'static str, String)> {
+const BASH_PROMPT: &str = include_str!("prompt.bash");
+
+/// The variables that make a bash report its prompt, folder, branch and commands (see `BASH_TITLE_HOOK`). `options` asks
+/// for more: `c` for the prompt of the app, `v` to start the Python environment of the folder (see `prompt.bash`).
+pub(crate) fn bash_marks(options: &str) -> Vec<(&'static str, String)> {
+    const COMMAND_MARK: &str = r"\e]133;C\a";
+    let options: String = options.chars().filter(|option| "cv".contains(*option)).collect();
+    if options.is_empty() {
+        return vec![("PROMPT_COMMAND", format!("{BASH_TITLE_HOOK}; {PS1_INPUT_MARK}")), ("PS0", COMMAND_MARK.to_string())];
+    }
+    // Without its comments, which a shell can have off.
+    let prompt: Vec<&str> = BASH_PROMPT.lines().filter(|line| !line.trim_start().starts_with('#')).collect();
     vec![
-        ("PROMPT_COMMAND", format!("{BASH_TITLE_HOOK}; {PS1_INPUT_MARK}")),
-        ("PS0", r"\e]133;C\a".to_string()),
+        ("PROMPT_COMMAND", format!("{BASH_TITLE_HOOK}\n{}\n{PS1_INPUT_MARK}", prompt.join("\n"))),
+        // Ends the bold of the typed command.
+        ("PS0", format!(r"\e[0m{COMMAND_MARK}")),
+        ("__tm_opt", options),
     ]
 }
 
@@ -384,6 +396,7 @@ pub fn pty_spawn(
     cwd: Option<String>,
     cols: u16,
     rows: u16,
+    prompt: String,
     on_output: Channel<InvokeResponseBody>,
     on_exit: Channel<u32>,
     app: AppHandle,
@@ -416,7 +429,7 @@ pub fn pty_spawn(
         }
         Err(e) => applog::write("WARN", "pty", &format!("no Claude events dir for the hook: {e}")),
     }
-    for (key, value) in platform::shell_env(&profile, history.as_deref()) {
+    for (key, value) in platform::shell_env(&profile, history.as_deref(), &prompt) {
         cmd.env(key, value);
     }
     if let Some(dir) = platform::start_dir(&profile, cwd.as_deref()) {
@@ -802,5 +815,72 @@ mod profile_tests {
 
         assert!(actual.contains("-a\u{f1}|ma\u{f1}ana]0;x2J\x07\x1b]133;D;0\x07"), "{actual:?}");
         assert!(!actual.contains('\u{9b}'), "{actual:?}");
+    }
+
+    /// What a bash prints that runs `script` with the prompt of `options` in `$TM_PROMPT`.
+    fn prompt_output(options: &str, dir: &std::path::Path, script: &str) -> String {
+        let command = super::bash_marks(options).remove(0).1;
+        let output = Command::new(BASH)
+            .args(["--norc", "-c", script])
+            .env("TM_PROMPT", command)
+            .env("__tm_opt", options)
+            .env("TM_DIR", dir)
+            .env("HOME", dir)
+            .env("LC_ALL", "C.UTF-8")
+            .env_remove("VIRTUAL_ENV")
+            .env_remove("CONDA_DEFAULT_ENV")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned() + &String::from_utf8_lossy(&output.stderr)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prompt_starts_the_environment_of_the_folder_and_ends_it_on_leaving() {
+        let home = std::env::temp_dir().join(format!("tm-prompt-venv-{}", std::process::id()));
+        let venv = home.join("app/.venv");
+        std::fs::create_dir_all(venv.join("bin")).unwrap();
+        std::fs::create_dir_all(home.join("app/src")).unwrap();
+        std::fs::write(venv.join("pyvenv.cfg"), "version = 3.10.1\n").unwrap();
+        let script = r#"
+            show() { eval "$TM_PROMPT"; [[ $PATH == *"$TM_DIR/app/.venv/bin"* ]] && p=on || p=off; echo "$1 ${VIRTUAL_ENV#"$TM_DIR/"} $p" >&3; }
+            exec 3>&1 >/dev/null
+            before=$PATH
+            cd "$TM_DIR/app/src"; show foreign
+            cd "$TM_DIR"; show home
+            echo "VIRTUAL_ENV='$TM_DIR/app/.venv'" > app/.venv/bin/activate
+            cd app/src; show inside
+            cd "$TM_DIR"; show left
+            [[ $PATH == "$before" ]] && echo same-path >&3
+            cd app; show again
+            deactivate; show ended
+            show still-ended
+            cd ..; show out
+            cd app; show back
+        "#;
+
+        let actual = prompt_output("cv", &home, script);
+
+        std::fs::remove_dir_all(&home).unwrap();
+        let expected = "foreign  off\nhome  off\ninside app/.venv on\nleft  off\nsame-path\nagain app/.venv on\nended  off\nstill-ended  off\nout  off\nback app/.venv on\n";
+        assert_eq!(actual, expected);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn prompt_shows_the_folder_and_the_branch_as_text_only() {
+        let home = std::env::temp_dir().join(format!("tm-prompt-text-{}", std::process::id()));
+        let dir = home.join("$(echo no)`echo no`");
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join(".git/HEAD"), "ref: refs/heads/$(echo${IFS}no)\n").unwrap();
+        let script = r#"cd "$TM_DIR"/*/; (exit 3); eval "$TM_PROMPT"; printf '%s' "${PS1@P}""#;
+
+        let actual = prompt_output("c", &home, script);
+
+        std::fs::remove_dir_all(&home).unwrap();
+        let shown = "\x1b]7771;P\x07\x1b[2m~/$(echo no)`echo no` git:($(echo${IFS}no))\n\x1b[0;1;31m❯";
+        assert!(actual.contains(shown), "{actual:?}");
+        assert!(actual.contains("\x1b]7771;E|||||"), "{actual:?}");
+        assert!(actual.ends_with("\x1b]133;B\x07"), "{actual:?}");
     }
 }

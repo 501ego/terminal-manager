@@ -516,10 +516,11 @@ fn wslenv_without_markers(inherited: Option<&str>) -> String {
 }
 
 /// The variables that make the shell of `profile` report its prompt and folder and keep its history in `history`.
-pub(crate) fn shell_env(profile: &str, history: Option<&str>) -> Vec<(&'static str, String)> {
+/// `prompt` has the options of `pty::bash_marks`, for Git Bash only.
+pub(crate) fn shell_env(profile: &str, history: Option<&str>, prompt: &str) -> Vec<(&'static str, String)> {
     match profile {
         "bash" => {
-            let mut env = pty::bash_marks();
+            let mut env = pty::bash_marks(prompt);
             if let Some(path) = history {
                 env.push(("HISTFILE", path.replace('\\', "/")));
             }
@@ -528,7 +529,7 @@ pub(crate) fn shell_env(profile: &str, history: Option<&str>) -> Vec<(&'static s
         "cmd" => vec![("PROMPT", CMD_PROMPT.to_string())],
         _ if profile.starts_with("wsl:") => {
             let mut wslenv = wslenv_without_markers(env::var("WSLENV").ok().as_deref());
-            let mut env = pty::bash_marks();
+            let mut env = pty::bash_marks("");
             if let Some(path) = history {
                 wslenv.push_str(":HISTFILE/p");
                 env.push(("HISTFILE", path.to_string()));
@@ -894,11 +895,11 @@ mod tests {
     fn title_env_sets_hook_per_profile() {
         let input_history = Some("C:\\data\\tabs\\1.history");
 
-        let actual_bash = shell_env("bash", input_history);
+        let actual_bash = shell_env("bash", input_history, "");
         let actual_bash_keys: Vec<&str> = actual_bash.iter().map(|(key, _)| *key).collect();
-        let actual_cmd: Vec<&str> = shell_env("cmd", input_history).iter().map(|(key, _)| *key).collect();
-        let actual_wsl = shell_env("wsl:Ubuntu", input_history);
-        let actual_other = shell_env("unknown", input_history);
+        let actual_cmd: Vec<&str> = shell_env("cmd", input_history, "").iter().map(|(key, _)| *key).collect();
+        let actual_wsl = shell_env("wsl:Ubuntu", input_history, "");
+        let actual_other = shell_env("unknown", input_history, "");
 
         assert_eq!(actual_bash_keys, vec!["PROMPT_COMMAND", "PS0", "HISTFILE"]);
         assert!(actual_bash[1].1.contains("133;C"));
@@ -915,8 +916,8 @@ mod tests {
     fn prompt_command_appends_input_mark_for_bash_and_wsl() {
         let expected = format!("{BASH_TITLE_HOOK}; {PS1_INPUT_MARK}");
 
-        let actual_bash = shell_env("bash", None);
-        let actual_wsl = shell_env("wsl:Ubuntu", None);
+        let actual_bash = shell_env("bash", None, "");
+        let actual_wsl = shell_env("wsl:Ubuntu", None, "");
 
         assert_eq!(actual_bash[0].1, expected);
         assert!(PS1_INPUT_MARK.starts_with("[[ $PS1 == *'133;B'* ]] ||"));
@@ -925,7 +926,7 @@ mod tests {
 
     #[test]
     fn title_env_without_history_skips_histfile() {
-        let actual: Vec<&str> = shell_env("bash", None).iter().map(|(key, _)| *key).collect();
+        let actual: Vec<&str> = shell_env("bash", None, "").iter().map(|(key, _)| *key).collect();
 
         assert_eq!(actual, vec!["PROMPT_COMMAND", "PS0"]);
     }
