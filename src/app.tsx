@@ -1,4 +1,4 @@
-import { useEffect, useReducer, useRef, useState, type CSSProperties, type DragEvent } from "react";
+import { useEffect, useReducer, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
@@ -6,7 +6,6 @@ import { quietFor, settledTabs } from "./output-clock";
 import { debugLog, setDebugLog } from "./debug-log";
 import { answerRequest, type AgentRequest } from "./agent-requests";
 import {
-  canGrow,
   canSplit,
   claudeWorking,
   displayTitle,
@@ -25,6 +24,7 @@ import {
   type Tab,
 } from "./tab-state";
 import { Sidebar } from "./sidebar";
+import type { PaneDrop } from "./sidebar-drag";
 import { TabMenu } from "./tab-menu";
 import { describeError, logFailure, logLine, NOTICE_MS, saveAllScrollback, TerminalPane } from "./terminal-view";
 import { MarkdownView } from "./markdown-view";
@@ -121,7 +121,8 @@ function dropTarget(rects: ReadonlyMap<string, Rect>, x: number, y: number): Dro
     const dx = (x - rect.left) / rect.width;
     const dy = (y - rect.top) / rect.height;
     if (dx >= 0 && dx <= 1 && dy >= 0 && dy <= 1) {
-      const side: DockSide = 1 - dx <= 1 - dy ? "right" : "bottom";
+      const edges: [DockSide, number][] = [["right", 1 - dx], ["bottom", 1 - dy], ["left", dx], ["top", dy]];
+      const [side] = edges.reduce((nearest, edge) => (edge[1] < nearest[1] ? edge : nearest));
       return { targetId, side, rect: halfRect(rect, side) };
     }
   }
@@ -562,12 +563,25 @@ export function App() {
     const rect = button.getBoundingClientRect();
     setPaneMenu({ id, top: rect.top, left: Math.min(rect.left, window.innerWidth - TAB_MENU_WIDTH - TAB_MENU_MARGIN) });
   };
-  const dropAt = (event: DragEvent<HTMLDivElement>): DropTarget | null => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const x = ((event.clientX - bounds.left) / bounds.width) * 100;
-    const y = ((event.clientY - bounds.top) / bounds.height) * 100;
-    const target = dropTarget(shownRects, x, y);
-    return target !== null && canGrow(state, target.targetId) ? target : null;
+  /** Where tab `id` docks when dropped at a window position; null where that would change nothing. */
+  const dropAt = (id: string, clientX: number, clientY: number): DropTarget | null => {
+    const bounds = panesRef.current?.getBoundingClientRect();
+    if (bounds === undefined) return null;
+    const target = dropTarget(shownRects, ((clientX - bounds.left) / bounds.width) * 100, ((clientY - bounds.top) / bounds.height) * 100);
+    if (target === null) return null;
+    return reducer(state, { type: "dock", id, targetId: target.targetId, side: target.side }) === state ? null : target;
+  };
+  const paneDrop: PaneDrop = {
+    over: (id, x, y) => {
+      const next = dropAt(id, x, y);
+      setDropPreview((current) => (current?.targetId === next?.targetId && current?.side === next?.side ? current : next));
+      return next !== null;
+    },
+    drop: (id, x, y) => {
+      const target = dropAt(id, x, y);
+      if (target !== null) dispatch({ type: "dock", id, targetId: target.targetId, side: target.side });
+    },
+    leave: () => setDropPreview(null),
   };
   const paletteCwd =
     activeTab === undefined || activeTab.doc !== undefined || activeTab.cwd === null
@@ -688,6 +702,7 @@ export function App() {
         dispatch={guardedDispatch}
         collapsed={sidebarCollapsed}
         defaultProfile={settings.defaultProfile}
+        panes={paneDrop}
         onToggleCollapse={() => setSidebarCollapsed((collapsed) => !collapsed)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenHistory={() => setHistoryScope("all")}
@@ -708,28 +723,6 @@ export function App() {
         <div
           ref={panesRef}
           className="panes"
-          onDragOverCapture={(event) => {
-            if (!event.dataTransfer.types.includes("text/plain")) return;
-            event.preventDefault();
-            const next = dropAt(event);
-            setDropPreview((current) =>
-              current?.targetId === next?.targetId && current?.side === next?.side ? current : next,
-            );
-          }}
-          onDropCapture={(event) => {
-            if (!event.dataTransfer.types.includes("text/plain")) return;
-            event.preventDefault();
-            const target = dropAt(event);
-            setDropPreview(null);
-            if (target !== null) {
-              const id = event.dataTransfer.getData("text/plain");
-              dispatch({ type: "dock", id, targetId: target.targetId, side: target.side });
-            }
-          }}
-          onDragLeave={(event) => {
-            const related = event.relatedTarget;
-            if (!(related instanceof Node) || !event.currentTarget.contains(related)) setDropPreview(null);
-          }}
         >
           {profilesError === null ? (
             sortedTabs.map((tab) => {

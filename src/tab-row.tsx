@@ -1,48 +1,12 @@
-import { useRef, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useRef, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent } from "react";
 import { displayTitle, tabSignal, type Action, type Tab } from "./tab-state";
-
-/** Drop callback shared by rows, section headers and drop areas of the sidebar. */
-export type DropTab = (event: DragEvent, beforeId: string | null, sectionId: string | null) => void;
-
-/** Which edge of a row or section a drag would land on. */
-export type DropEdge = "before" | "after";
-
-/** Edge of `rect` nearest to the vertical position `y`: its upper half is "before", its lower half "after". */
-export function edgeAt(rect: Readonly<{ top: number; height: number }>, y: number): DropEdge {
-  return y < rect.top + rect.height / 2 ? "before" : "after";
-}
-
-/** Edge of the hovered element nearest to the pointer (see `edgeAt`). */
-export function edgeOf(event: DragEvent): DropEdge {
-  return edgeAt(event.currentTarget.getBoundingClientRect(), event.clientY);
-}
-
-/** A sidebar row's tab id and its vertical extent on screen. */
-type RowSpan =Readonly<{ id: string; top: number; bottom: number }>;
-
-/**
- * The row nearest to the vertical position `y` (distance 0 inside a row) and the edge of it a drop at `y` lands on;
- * `null` when there are no rows.
- */
-export function nearestSlot(rows: readonly RowSpan[], y: number): { id: string; edge: DropEdge } | null {
-  let nearest: RowSpan | null = null;
-  let nearestDistance = Infinity;
-  for (const row of rows) {
-    const distance = Math.max(row.top - y, y - row.bottom, 0);
-    if (distance < nearestDistance) {
-      nearest = row;
-      nearestDistance = distance;
-    }
-  }
-  return nearest === null ? null : { id: nearest.id, edge: edgeAt({ top: nearest.top, height: nearest.bottom - nearest.top }, y) };
-}
 
 let focusBeforeTitle: Element | null = null;
 
 /**
  * Gives the keyboard focus back to the element that held it when a tab title was last pressed (the terminal, usually),
- * when that element is still in the page and is not a tab title; then forgets it. Called on the title click, at the
- * end of a row drag, and after a tab drop.
+ * when that element is still in the page and is not a tab title; then forgets it. Called on the title click and at the
+ * end of a drag.
  */
 export function restoreTitleFocus(): void {
   const previous = focusBeforeTitle;
@@ -55,7 +19,7 @@ export function restoreTitleFocus(): void {
 /**
  * One sidebar row: drag grip, selectable title with inline rename, split view mark when `grouped`, status dot and
  * options button. `onSelect` handles title clicks (with their modifier keys), `selected` marks a multi-selection
- * member, and `dropEdge` draws the drop line above or below the row while a drag hovers it.
+ * member, and `held` the row being dragged, shown as the empty place it would take.
  */
 export function TabRow({
   tab,
@@ -63,12 +27,9 @@ export function TabRow({
   selected,
   grouped,
   renaming,
-  dropEdge,
+  held,
   dispatch,
   onSelect,
-  onDragOver,
-  onDrop,
-  onDragEnd,
   onOpenMenu,
 }: Readonly<{
   tab: Tab;
@@ -76,12 +37,9 @@ export function TabRow({
   selected: boolean;
   grouped: boolean;
   renaming: boolean;
-  dropEdge: DropEdge | null;
+  held: boolean;
   dispatch: Dispatch<Action>;
   onSelect: (event: MouseEvent) => void;
-  onDragOver: (event: DragEvent) => void;
-  onDrop: (event: DragEvent) => void;
-  onDragEnd: () => void;
   onOpenMenu: (top: number) => void;
 }>) {
   const rowRef = useRef<HTMLDivElement>(null);
@@ -109,7 +67,7 @@ export function TabRow({
       </svg>
     </span>
   );
-  const className = ["tab-row", active && "active", tab.attention === true && "attention", selected && "selected", dropEdge !== null && `drop-${dropEdge}`]
+  const className = ["tab-row", active && "active", tab.attention === true && "attention", selected && "selected", held && "held"]
     .filter(Boolean)
     .join(" ");
   const status = <span className={`dot ${signal.kind}`} title={signal.title} />;
@@ -128,14 +86,7 @@ export function TabRow({
       className={className}
       style={{ "--tab-color": tab.color } as CSSProperties}
       data-tab-id={tab.id}
-      draggable={!renaming}
-      onDragStart={(event) => event.dataTransfer.setData("text/plain", tab.id)}
-      onDragOver={onDragOver}
-      onDrop={onDrop}
-      onDragEnd={() => {
-        restoreTitleFocus();
-        onDragEnd();
-      }}
+      data-slide={`tab-${tab.id}`}
     >
       <span className="grip">
         <svg width="8" height="14" viewBox="0 0 8 14" fill="currentColor">

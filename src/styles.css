@@ -842,6 +842,7 @@ input {
   background: var(--deep);
   border-right: 1px solid var(--deep);
   padding: 12px 8px 10px;
+  position: relative;
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -1099,39 +1100,55 @@ input {
   box-shadow: inset 0 0 0 1px var(--accent);
 }
 
-/* Drop line shown while a drag hovers a tab row or a section block. */
-.tab-row.drop-before::before,
-.tab-row.drop-after::after,
-.section-block.drop-before::before,
-.section-block.drop-after::after {
-  content: "";
-  position: absolute;
-  left: 4px;
-  right: 4px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--accent);
-  pointer-events: none;
-}
-
-.tab-row.drop-before::before {
-  top: calc(var(--row-gap) / -2 - 1px);
-}
-
-.tab-row.drop-after::after {
-  bottom: calc(var(--row-gap) / -2 - 1px);
-}
-
 .section-block {
   position: relative;
 }
 
-.section-block.drop-before::before {
-  top: -2px;
+/* A drag in progress: the held row is the empty place it would take, and a copy follows the pointer. */
+.sidebar.dragging {
+  cursor: grabbing;
+  user-select: none;
 }
 
-.section-block.drop-after::after {
-  bottom: -2px;
+.sidebar.dragging * {
+  cursor: grabbing;
+}
+
+.tab-row.held,
+.section-header.held {
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.tab-row.held > *,
+.section-header.held > * {
+  opacity: 0.25;
+}
+
+.drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 30;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--tab-color) 60%, transparent);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--tab-color) 22%, var(--surface));
+  box-shadow: 0 8px 24px #00000073;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.drag-ghost svg {
+  flex-shrink: 0;
+  color: var(--tab-color);
 }
 
 .section-header.drop-into {

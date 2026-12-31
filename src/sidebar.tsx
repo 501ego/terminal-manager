@@ -1,12 +1,12 @@
-import { Fragment, useState, type CSSProperties, type Dispatch, type DragEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { Fragment, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { displayTitle, groupOf, tabSignal, type Action, type Profile, type Section, type State, type Tab } from "./tab-state";
-import { edgeOf, nearestSlot, restoreTitleFocus, TabRow, type DropEdge, type DropTab } from "./tab-row";
+import { TabRow } from "./tab-row";
+import { useSidebarDrag, type PaneDrop } from "./sidebar-drag";
 import { TabMenu } from "./tab-menu";
 import { resolveProfile } from "./settings";
 import { leaves } from "./pane-layout";
 import { CloseDialog } from "./close-dialog";
-import { debugLog } from "./debug-log";
 
 const PLUS_ICON = (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -26,16 +26,6 @@ const TERMINAL_ICON = (
   </svg>
 );
 
-/** Drag data type of a section header drag; tab drags carry the tab id as "text/plain". */
-const SECTION_MIME = "application/x-tm-section";
-
-/** Where the current drag would land: beside a tab row, beside a section block, or into a section's end. */
-type DropHint = { kind: "tab" | "section"; id: string; edge: DropEdge } | { kind: "into"; id: string } | null;
-
-function isSectionDrag(event: DragEvent): boolean {
-  return event.dataTransfer.types.includes(SECTION_MIME);
-}
-
 function classes(...names: (string | false)[]): string {
   return names.filter(Boolean).join(" ");
 }
@@ -43,21 +33,19 @@ function classes(...names: (string | false)[]): string {
 function SectionHeader({
   section,
   dropInto,
+  held,
   attention,
   dispatch,
-  onDropTab,
-  onTabDragOver,
-  onDragEnd,
   onDelete,
 }: Readonly<{
   section: Section;
+  /** Whether the dragged tab would go to the end of this collapsed section. */
   dropInto: boolean;
+  /** Whether this section is the one being dragged. */
+  held: boolean;
   /** Whether a tab hidden in this collapsed section waits for attention; the header blinks. */
   attention: boolean;
   dispatch: Dispatch<Action>;
-  onDropTab: DropTab;
-  onTabDragOver: (event: DragEvent) => void;
-  onDragEnd: () => void;
   onDelete: () => void;
 }>) {
   const [editing, setEditing] = useState(false);
@@ -69,12 +57,9 @@ function SectionHeader({
 
   return (
     <div
-      className={classes("section-header", section.collapsed && "collapsed", dropInto && "drop-into", attention && "attention")}
-      draggable={!editing}
-      onDragStart={(event) => event.dataTransfer.setData(SECTION_MIME, section.id)}
-      onDragEnd={onDragEnd}
-      onDragOver={onTabDragOver}
-      onDrop={(event) => onDropTab(event, null, section.id)}
+      className={classes("section-header", section.collapsed && "collapsed", dropInto && "drop-into", held && "held", attention && "attention")}
+      data-section-head={section.id}
+      data-slide={`section-${section.id}`}
     >
       <button
         type="button"
@@ -206,19 +191,20 @@ function SidebarStrip({
 
 /**
  * Tab sidebar: header with new section/tab buttons, ungrouped tabs, then each section with its tabs.
- * Dragging a tab shows a drop line above or below the hovered row (or highlights a section header to append to it);
- * dragging a section header moves the whole section above or below another. Ctrl+click and Shift+click build a
+ * Tabs and sections are dragged with the pointer (see `useSidebarDrag`): the list opens where the drop will land, and a
+ * tab taken over the panes docks there (`panes`). Ctrl+click and Shift+click build a
  * multi-selection of tabs, closed together with Delete or from the tab menu; Esc or a plain click clears it.
  * When `collapsed`, shows an icon strip: expand and new tab buttons, then one `>_` tile per tab in its color,
  * grouped by section with dividers and hiding collapsed sections; `onToggleCollapse` switches between the two.
  * The new tab button opens `defaultProfile` (see `resolveProfile`); the gear button calls `onOpenSettings`, the history button `onOpenHistory`.
  */
 export function Sidebar({
-  state,
+  state: saved,
   profiles,
   dispatch,
   collapsed,
   defaultProfile,
+  panes,
   onToggleCollapse,
   onOpenSettings,
   onOpenHistory,
@@ -228,80 +214,20 @@ export function Sidebar({
   dispatch: Dispatch<Action>;
   collapsed: boolean;
   defaultProfile: string | null;
+  panes: PaneDrop;
   onToggleCollapse: () => void;
   onOpenSettings: () => void;
   onOpenHistory: () => void;
 }>) {
+  const rootRef = useRef<HTMLElement>(null);
+  // While something is dragged, `state` is the workspace as the drop would leave it.
+  const { drag, shown: state, ghost, onPointerDown } = useSidebarDrag(rootRef, saved, dispatch, panes);
   const [menu, setMenu] = useState<{ id: string; top: number } | null>(null);
   const [picker, setPicker] = useState<CSSProperties | null>(null);
-  const [hint, setHint] = useState<DropHint>(null);
   const [selection, setSelection] = useState<{ ids: string[]; anchor: string | null }>({ ids: [], anchor: null });
   const [deletingSection, setDeletingSection] = useState<Section | null>(null);
 
-  const showHint = (next: DropHint) => setHint((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
-  const clearHint = () => setHint(null);
-  const dropTab: DropTab = (event, beforeId, sectionId) => {
-    if (isSectionDrag(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setHint(null);
-    const id = event.dataTransfer.getData("text/plain");
-    if (state.tabs.some((tab) => tab.id === id)) {
-      dispatch({ type: "move", id, beforeId, sectionId });
-    }
-    restoreTitleFocus();
-  };
-  const allowTabDrop = (event: DragEvent, next: DropHint) => {
-    if (isSectionDrag(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    showHint(next);
-  };
   const tabsOf = (sectionId: string | null) => state.tabs.filter((tab) => tab.sectionId === sectionId);
-  const nextTabId = (tab: Tab) => {
-    const siblings = tabsOf(tab.sectionId);
-    return siblings[siblings.indexOf(tab) + 1]?.id ?? null;
-  };
-  const dropOnRow = (event: DragEvent, tab: Tab, edge: DropEdge) =>
-    dropTab(event, edge === "before" ? tab.id : nextTabId(tab), tab.sectionId);
-  const slotAt = (event: DragEvent) => {
-    const rows = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(".tab-row[data-tab-id]"), (row) => {
-      const rect = row.getBoundingClientRect();
-      return { id: row.dataset.tabId ?? "", top: rect.top, bottom: rect.bottom };
-    });
-    return nearestSlot(rows, event.clientY);
-  };
-  const dragOverSidebar = (event: DragEvent) => {
-    if (isSectionDrag(event)) return;
-    event.preventDefault();
-    const slot = slotAt(event);
-    if (slot !== null) showHint({ kind: "tab", ...slot });
-  };
-  const dropOnSidebar = (event: DragEvent) => {
-    if (isSectionDrag(event)) return;
-    const slot = slotAt(event);
-    const tab = state.tabs.find((candidate) => candidate.id === slot?.id);
-    if (slot === null || tab === undefined) {
-      clearHint();
-      debugLog("drag", "tab drop ignored: no visible row");
-      return;
-    }
-    dropOnRow(event, tab, slot.edge);
-  };
-  const nextSectionId = (section: Section) => state.sections[state.sections.indexOf(section) + 1]?.id ?? null;
-  const dragOverSection = (event: DragEvent, section: Section) => {
-    if (!isSectionDrag(event)) return;
-    event.preventDefault();
-    showHint({ kind: "section", id: section.id, edge: edgeOf(event) });
-  };
-  const dropSection = (event: DragEvent, section: Section) => {
-    if (!isSectionDrag(event)) return;
-    event.preventDefault();
-    setHint(null);
-    const id = event.dataTransfer.getData(SECTION_MIME);
-    dispatch({ type: "sectionMove", id, beforeId: edgeOf(event) === "before" ? section.id : nextSectionId(section) });
-  };
-
   const selectedIds = selection.ids.filter((id) => state.tabs.some((tab) => tab.id === id));
   const shownIds = [null, ...state.sections.filter((section) => !section.collapsed).map((section) => section.id)].flatMap(
     (sectionId) => tabsOf(sectionId).map((tab) => tab.id),
@@ -370,12 +296,9 @@ export function Sidebar({
         selected={selectedIds.includes(tab.id)}
         grouped={groupOf(state, tab.id) !== undefined}
         renaming={tab.id === state.renamingId}
-        dropEdge={hint?.kind === "tab" && hint.id === tab.id ? hint.edge : null}
+        held={drag?.kind === "tab" && drag.id === tab.id}
         dispatch={dispatch}
         onSelect={(event) => selectTab(event, tab.id)}
-        onDragOver={(event) => allowTabDrop(event, { kind: "tab", id: tab.id, edge: edgeOf(event) })}
-        onDrop={(event) => dropOnRow(event, tab, edgeOf(event))}
-        onDragEnd={clearHint}
         onOpenMenu={(top) => setMenu({ id: tab.id, top })}
       />
     ));
@@ -396,8 +319,9 @@ export function Sidebar({
   const menuTab = state.tabs.find((tab) => tab.id === menu?.id);
   const menuSelection = menuTab !== undefined && selectedIds.length > 1 && selectedIds.includes(menuTab.id);
   const ungrouped = tabsOf(null);
-  const firstSection = state.sections.at(0);
-  const aboveFirstSection: DropHint = firstSection === undefined ? null : { kind: "section", id: firstSection.id, edge: "before" };
+  const into = drag?.kind === "tab" && drag.slot?.into === true ? drag.slot.sectionId : null;
+  const draggedTab = drag?.kind === "tab" ? state.tabs.find((tab) => tab.id === drag.id) : undefined;
+  const draggedSection = drag?.kind === "section" ? state.sections.find((section) => section.id === drag.id) : undefined;
   const profilePicker = picker !== null && (
     <div className="profile-picker" style={picker}>
       {profiles.map((profile) => (
@@ -427,16 +351,7 @@ export function Sidebar({
   }
 
   return (
-    <aside
-      className="sidebar"
-      onKeyDown={onSidebarKey}
-      onDragOver={dragOverSidebar}
-      onDrop={dropOnSidebar}
-      onDragLeave={(event) => {
-        const related = event.relatedTarget;
-        if (!(related instanceof Node) || !event.currentTarget.contains(related)) clearHint();
-      }}
-    >
+    <aside ref={rootRef} className={classes("sidebar", drag !== null && "dragging")} onKeyDown={onSidebarKey} onPointerDown={onPointerDown}>
       <div className="sidebar-header">
         <button
           type="button"
@@ -492,48 +407,32 @@ export function Sidebar({
         </button>
       </div>
       {profilePicker}
-      <div
-        style={{ minHeight: 8 }}
-        onDragOver={ungrouped.length === 0 ? (event) => allowTabDrop(event, aboveFirstSection) : undefined}
-        onDrop={ungrouped.length === 0 ? (event) => dropTab(event, null, null) : undefined}
-      >
+      <div data-group="" style={{ minHeight: 8 }}>
         {renderRows(ungrouped)}
       </div>
-      {state.sections.map((section) => {
+      <div data-sections="" style={drag?.kind === "section" ? { paddingTop: drag.anchor, minHeight: drag.height - drag.anchor } : undefined}>
+      {state.sections.map((saved) => {
+        const section = drag?.kind === "section" ? { ...saved, collapsed: true } : saved;
         const tabs = tabsOf(section.id);
-        const into = { kind: "into", id: section.id } as const;
-        const blockEdge = hint?.kind === "section" && hint.id === section.id ? hint.edge : null;
         return (
-          <div
-            key={section.id}
-            className={classes("section-block", blockEdge !== null && `drop-${blockEdge}`)}
-            onDragOver={(event) => dragOverSection(event, section)}
-            onDrop={(event) => dropSection(event, section)}
-          >
+          <div key={section.id} className="section-block" data-group={section.id}>
             <SectionHeader
               section={section}
-              dropInto={hint?.kind === "into" && hint.id === section.id}
+              dropInto={into === section.id}
+              held={drag?.id === section.id && drag.kind === "section"}
               attention={section.collapsed && tabs.some((tab) => tab.attention === true)}
               dispatch={dispatch}
-              onDropTab={dropTab}
-              onTabDragOver={(event) => allowTabDrop(event, into)}
-              onDragEnd={clearHint}
               onDelete={() => deleteSection(section)}
             />
             {!section.collapsed && tabs.length > 0 && renderRows(tabs)}
             {!section.collapsed && tabs.length === 0 && (
-              <div
-                className="drop-placeholder"
-                onDragOver={(event) => allowTabDrop(event, into)}
-                onDrop={(event) => dropTab(event, null, section.id)}
-              >
-                Drop tabs here
-              </div>
+              <div className="drop-placeholder">Drop tabs here</div>
             )}
           </div>
         );
       })}
-      <button type="button" className="mi new-section" onClick={() => dispatch({ type: "sectionAdd" })}>
+      </div>
+      <button type="button" className="mi new-section" data-slide="new-section" onClick={() => dispatch({ type: "sectionAdd" })}>
         {PLUS_ICON}
         New section
       </button>
@@ -549,6 +448,18 @@ export function Sidebar({
           onClose={closeMenu}
         />
       )}
+      {drag !== null &&
+        createPortal(
+          <div
+            ref={ghost}
+            className={classes("drag-ghost", drag.kind)}
+            style={{ "--tab-color": draggedTab?.color ?? "var(--accent)", width: (rootRef.current?.clientWidth ?? 200) - 16 } as CSSProperties}
+          >
+            {draggedTab === undefined ? SECTION_ICON : TERMINAL_ICON}
+            <span className="tab-title">{draggedTab === undefined ? draggedSection?.name : displayTitle(draggedTab)}</span>
+          </div>,
+          document.body,
+        )}
       {deletingSection !== null &&
         createPortal(
           <CloseDialog
