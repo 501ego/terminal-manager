@@ -1408,6 +1408,11 @@ kbd {
   text-overflow: ellipsis;
 }
 
+.status-bar-path-link {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
 button.changes-button {
   display: inline-flex;
   align-items: center;

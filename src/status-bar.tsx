@@ -14,7 +14,8 @@ import { Icon } from "./icons";
 function useCtrlHeld(): [boolean, (held: boolean) => void] {
   const [held, setHeld] = useState(false);
   useEffect(() => {
-    const onKey = (event: KeyboardEvent): void => setHeld(event.ctrlKey);
+    // The event of Ctrl itself does not tell the same in every system whether it is held.
+    const onKey = (event: KeyboardEvent): void => setHeld(event.key === "Control" ? event.type === "keydown" : event.ctrlKey);
     const onBlur = (): void => setHeld(false);
     window.addEventListener("keydown", onKey, true);
     window.addEventListener("keyup", onKey, true);
