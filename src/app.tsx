@@ -33,6 +33,7 @@ import { isTextPath } from "./text-doc";
 import { hostPath } from "./path-links";
 import { CloseDialog } from "./close-dialog";
 import { PromptDialog } from "./prompt-dialog";
+import { trapTab } from "./focus-trap";
 import { SettingsDialog } from "./settings-dialog";
 import { DEFAULT_SETTINGS, parseSettings, resolveProfile, type Settings } from "./settings";
 import { applyUiTheme, themeById, THEMES } from "./themes";
@@ -182,6 +183,11 @@ export function App() {
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   useEffect(() => setDebugLog(settings.debugLog), [settings.debugLog]);
+
+  useEffect(() => {
+    window.addEventListener("keydown", trapTab, true);
+    return () => window.removeEventListener("keydown", trapTab, true);
+  }, []);
   const started = useRef(false);
   // When a key that answers a prompt of Claude was last typed in each tab.
   const answeredAt = useRef(new Map<string, number>());

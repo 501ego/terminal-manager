@@ -1,4 +1,5 @@
-import type { KeyboardEvent } from "react";
+import { useState, type KeyboardEvent } from "react";
+import { installedFonts } from "./installed-fonts";
 import type { Profile } from "./tab-state";
 import { FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, SEPARATOR_STYLES, type Settings } from "./settings";
 import { THEMES } from "./themes";
@@ -15,6 +16,11 @@ export function SettingsDialog({
   onChange,
   onClose,
 }: Readonly<{ settings: Settings; profiles: Profile[]; onChange: (next: Settings) => void; onClose: () => void }>) {
+  // The family in use stays listed even when it is missing here.
+  const [fonts] = useState(() => {
+    const installed = installedFonts();
+    return FONT_FAMILIES.filter((family) => family === settings.fontFamily || installed.includes(family));
+  });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation();
     if (event.key === "Escape") {
@@ -50,7 +56,7 @@ export function SettingsDialog({
               update("fontFamily", FONT_FAMILIES.find((family) => family === event.target.value) ?? settings.fontFamily)
             }
           >
-            {FONT_FAMILIES.map((family) => (
+            {fonts.map((family) => (
               <option key={family} value={family}>
                 {family}
               </option>

@@ -311,6 +311,11 @@ pub(crate) fn url_opener(url: &str) -> Command {
     command
 }
 
+/// Not used: the webview copies by itself on Windows.
+pub(crate) fn copy_text(_text: &str) -> Result<(), String> {
+    Err("copying from the backend is only for Linux".to_string())
+}
+
 /// Spawns `command` without a console window, breaking away from the app's kill-on-close job, so it outlives the app;
 /// falls back to a plain spawn when an enclosing job forbids breakaway.
 pub(crate) fn spawn_detached(command: &mut Command) -> io::Result<()> {

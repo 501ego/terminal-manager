@@ -17,7 +17,9 @@ import { hostPath, registerPathLinks } from "./path-links";
 import { isTextPath } from "./text-doc";
 import { osc52Text } from "./osc52";
 import { pasteText } from "./paste-text";
+import { clipboardImage, copyText } from "./clipboard";
 import { sendCommittedText } from "./ime-input";
+import { IS_WINDOWS } from "./platform";
 import { createWriteQueue } from "./write-queue";
 import { noteOutput } from "./output-clock";
 import { watchPrompt } from "./shell-prompt";
@@ -52,8 +54,6 @@ interface GhostRow {
   span: HTMLElement | null;
 }
 
-/** Whether the app runs on Windows; else the shells and their paths are those of Linux. */
-const IS_WINDOWS = navigator.userAgent.includes("Windows");
 const SAVE_INTERVAL_MS = 30_000;
 const SUGGEST_DEBOUNCE_MS = 30;
 const LIST_DEBOUNCE_MS = 100;
@@ -202,17 +202,6 @@ function writeInput(id: number, data: string): void {
   writeOrdered(id, data.replace(FOCUS_REPORT, ""));
 }
 
-/** The PNG image on the clipboard, or null; for WebKitGTK, whose paste event comes empty for an image. */
-async function clipboardImage(): Promise<Blob | null> {
-  try {
-    const item = (await navigator.clipboard.read()).find(({ types }) => types.includes("image/png"));
-    return item === undefined ? null : await item.getType("image/png");
-  } catch (error) {
-    logFailure("clipboard_read")(error);
-    return null;
-  }
-}
-
 /** Saves a pasted image through the backend and pastes its path into session `id`. */
 async function pasteImagePath(id: number, image: Blob, bracketed: boolean): Promise<void> {
   try {
@@ -258,12 +247,12 @@ let pendingCopy: { text: string; at: number } | null = null;
 const PENDING_COPY_MAX_AGE_MS = 10_000;
 
 /**
- * Writes an OSC 52 copy to the clipboard. The webview refuses `writeText` while the document has no focus, so an
+ * Writes an OSC 52 copy to the clipboard. WebView2 refuses `writeText` while the document has no focus, so there an
  * unfocused copy waits for the window to get the focus back, for at most `PENDING_COPY_MAX_AGE_MS`.
  */
 function copyWhenFocused(text: string): void {
-  if (document.hasFocus()) {
-    navigator.clipboard.writeText(text).catch(logFailure("clipboard_osc52"));
+  if (!IS_WINDOWS || document.hasFocus()) {
+    copyText(text).catch(logFailure("clipboard_osc52"));
     return;
   }
   if (pendingCopy === null) {
@@ -278,7 +267,7 @@ function copyWhenFocused(text: string): void {
           debugLog("clipboard", `osc52 copy dropped age_ms=${age}`);
           return;
         }
-        navigator.clipboard.writeText(queued.text).catch(logFailure("clipboard_osc52"));
+        copyText(queued.text).catch(logFailure("clipboard_osc52"));
       },
       { once: true },
     );
@@ -339,7 +328,7 @@ function handlePaneShortcut(
 
 /**
  * Returns false for keys the browser must handle instead of xterm: Ctrl+V (native paste),
- * Ctrl+C with a selection (native copy), Shift+Enter (sent as a bash line continuation),
+ * Ctrl+C with a selection (native copy), Ctrl+Shift+C (copies the selection), Shift+Enter (sent as a bash line continuation),
  * F2 (tab rename, handled by the window listener), Ctrl+F or Ctrl+Shift+F (opens the find box through `onFind`),
  * Alt+Shift+ArrowRight / Alt+Shift+ArrowDown (split through `onSplit`), Ctrl+Shift+W (closes the pane
  * through `onClosePane`), and Ctrl+K (command palette), Ctrl+Shift+H (session history), Ctrl+T (new tab) and
@@ -374,6 +363,13 @@ function handleShortcut(
   }
   if (isPlainCtrl(event, "c") && term.hasSelection()) {
     if (event.type === "keydown") setTimeout(() => term.clearSelection(), 0);
+    return false;
+  }
+  if (event.ctrlKey && event.shiftKey && !event.altKey && !event.metaKey && event.key.toLowerCase() === "c") {
+    event.preventDefault();
+    if (event.type === "keydown" && term.hasSelection()) {
+      copyText(term.getSelection()).then(() => term.clearSelection(), logFailure("clipboard_write"));
+    }
     return false;
   }
   if (isPlainCtrl(event, "k") || isPlainCtrl(event, "t")) return false;
@@ -605,7 +601,7 @@ export function TerminalPane({
       }),
       term.onSelectionChange(() => {
         if (settingsRef.current.copyOnSelect && term.hasSelection()) {
-          navigator.clipboard.writeText(term.getSelection()).catch(logFailure("clipboard_write"));
+          copyText(term.getSelection()).catch(logFailure("clipboard_write"));
         }
       }),
       registerPathLinks(term, (link) => {
@@ -1124,9 +1120,11 @@ export function TerminalPane({
         };
         if (image) pasteImage(image);
         else if (!IS_WINDOWS) {
-          void clipboardImage().then((found) => {
-            if (found !== null && !disposed) pasteImage(found);
-          });
+          clipboardImage()
+            .then((found) => {
+              if (found !== null && !disposed) pasteImage(found);
+            })
+            .catch(logFailure("clipboard_read"));
         }
         return;
       }

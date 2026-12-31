@@ -108,6 +108,14 @@ pub(crate) fn pty_writer(master: &(dyn MasterPty + Send)) -> Result<Box<dyn Writ
     Ok(Box::new(File::from(copy)))
 }
 
+/// Puts `text` on the clipboard. Must run on the UI thread, as all of GTK.
+pub(crate) fn copy_text(text: &str) -> Result<(), String> {
+    let display = gtk::gdk::Display::default().ok_or("no display")?;
+    let clipboard = gtk::Clipboard::default(&display).ok_or("no clipboard")?;
+    clipboard.set_text(text);
+    Ok(())
+}
+
 /// The command that opens `folder` in the file manager.
 pub(crate) fn folder_opener(folder: &Path) -> Command {
     let mut command = Command::new("xdg-open");

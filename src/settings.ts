@@ -41,8 +41,22 @@ export const DEFAULT_SETTINGS: Settings = {
   debugLog: false,
 };
 
-/** Monospace font families offered in the settings dialog; all ship with Windows 11 or are installed on this PC. */
-export const FONT_FAMILIES = ["Cascadia Code PL", "Cascadia Code", "Consolas", "Lucida Console", "Courier New"] as const;
+/** Monospace font families known to the app; the settings dialog offers those installed (see `installedFonts`). */
+export const FONT_FAMILIES = [
+  "Cascadia Code PL",
+  "Cascadia Code",
+  "Consolas",
+  "Lucida Console",
+  "Courier New",
+  "JetBrains Mono",
+  "Fira Code",
+  "Hack",
+  "Source Code Pro",
+  "Ubuntu Mono",
+  "DejaVu Sans Mono",
+  "Liberation Mono",
+  "Noto Sans Mono",
+] as const;
 
 /** One entry of `FONT_FAMILIES`. */
 export type FontFamily = (typeof FONT_FAMILIES)[number];

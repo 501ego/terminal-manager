@@ -22,6 +22,17 @@ fn close_guard_arm(guard: State<'_, CloseGuard>) {
     guard.0.store(true, Ordering::SeqCst);
 }
 
+/// Puts `text` on the clipboard, for Linux, where the webview may refuse to.
+#[tauri::command(async)]
+fn copy_text(text: String, app: tauri::AppHandle) -> Result<(), String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.run_on_main_thread(move || {
+        let _ = tx.send(platform::copy_text(&text));
+    })
+    .map_err(|e| e.to_string())?;
+    rx.recv().map_err(|e| e.to_string())?
+}
+
 /// Brings the main window to the front, restoring it if minimized.
 fn focus_main(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
@@ -165,7 +176,8 @@ pub fn run() {
             applog::app_log,
             applog::debug_log,
             applog::app_ready,
-            close_guard_arm
+            close_guard_arm,
+            copy_text
         ]))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -3717,8 +3717,9 @@ dependencies = [
 
 [[package]]
 name = "terminal-manager"
-version = "1.0.39"
+version = "1.0.40"
 dependencies = [
+ "gtk",
  "libc",
  "portable-pty",
  "serde",

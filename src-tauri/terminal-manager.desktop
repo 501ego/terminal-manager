@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal Manager
+Comment={{comment}}
+Comment[es]=Terminal con pestañas, secciones y vistas divididas
+Exec={{exec}}
+Icon={{icon}}
+Terminal=false
+Categories=System;TerminalEmulator;
+StartupWMClass=Terminal-manager

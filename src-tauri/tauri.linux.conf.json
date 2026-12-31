@@ -1,0 +1,17 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["deb"],
+    "publisher": "501ego",
+    "category": "DeveloperTool",
+    "shortDescription": "Terminal with tabs, sections and split views",
+    "icon": ["icons/icon.png"],
+    "linux": {
+      "deb": {
+        "section": "utils",
+        "desktopTemplate": "terminal-manager.desktop"
+      }
+    }
+  }
+}
