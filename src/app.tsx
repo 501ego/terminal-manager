@@ -807,6 +807,7 @@ export function App() {
                       cwd={tab.cwd}
                       restored={tab.restored}
                       claudeSession={tab.claudeSession}
+                      offerFolder={tab.claudeHistory.length === 0}
                       claudeTitle={tab.claudeTitle ?? null}
                       claudeActive={tab.claudeActive === true}
                       runningSessions={runningSessions}

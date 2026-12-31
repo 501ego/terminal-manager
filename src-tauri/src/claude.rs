@@ -594,12 +594,12 @@ pub struct ResumeTarget {
     title: Option<String>,
 }
 
-/// The session to offer in `cwd` for a tab whose own session is `session`: that session when it belongs to `cwd`
-/// (see `resumable_in`), else the newest session of the project folder of `cwd` that is not in `exclude` (running
+/// The session to offer in `cwd` for a tab whose own session is `session`, if it has one: that session when it
+/// belongs to `cwd` (see `resumable_in`), else the newest session of the project folder of `cwd` that is not in `exclude` (running
 /// in some tab), with its name; `None` when the folder has none. `roots` are the `projects` folders of the profiles.
-fn resume_target_in(roots: &[PathBuf], session: &str, cwd: &str, exclude: &[String]) -> Option<ResumeTarget> {
-    if roots.iter().any(|projects| resumable_in(projects, session, cwd)) {
-        return Some(ResumeTarget { id: session.to_string(), title: None });
+fn resume_target_in(roots: &[PathBuf], session: Option<&str>, cwd: &str, exclude: &[String]) -> Option<ResumeTarget> {
+    if let Some(own) = session.filter(|own| roots.iter().any(|projects| resumable_in(projects, own, cwd))) {
+        return Some(ResumeTarget { id: own.to_string(), title: None });
     }
     let folder = known_folder(cwd)?;
     let mut found = Vec::new();
@@ -612,17 +612,17 @@ fn resume_target_in(roots: &[PathBuf], session: &str, cwd: &str, exclude: &[Stri
 }
 
 /// The session the resume bar of a tab offers in the shell directory `cwd` (see `resume_target_in`): the tab's
-/// own `session` while it belongs there, the folder's newest one after the tab moved to another project.
+/// own `session` while it belongs there, the folder's newest one after the tab moved to another project or when it never had a session.
 #[tauri::command(async)]
-pub fn claude_resume_target(session: String, cwd: String, exclude: Vec<String>) -> Result<Option<ResumeTarget>, String> {
-    if !persist::is_uuid(&session) {
+pub fn claude_resume_target(session: Option<String>, cwd: String, exclude: Vec<String>) -> Result<Option<ResumeTarget>, String> {
+    if session.as_deref().is_some_and(|id| !persist::is_uuid(id)) {
         return Err("invalid Claude session id".to_string());
     }
     let roots = projects_dirs();
     if roots.is_empty() {
-        return Ok(Some(ResumeTarget { id: session, title: None }));
+        return Ok(session.map(|id| ResumeTarget { id, title: None }));
     }
-    Ok(resume_target_in(&roots, &session, &cwd, &exclude))
+    Ok(resume_target_in(&roots, session.as_deref(), &cwd, &exclude))
 }
 
 #[cfg(test)]
@@ -941,14 +941,17 @@ mod tests {
         stamp(&newer, 2);
         let target = |cwd: &str, exclude: &[&str]| {
             let exclude: Vec<String> = exclude.iter().map(|id| id.to_string()).collect();
-            resume_target_in(std::slice::from_ref(&input_root), SESSION, cwd, &exclude)
+            resume_target_in(std::slice::from_ref(&input_root), Some(SESSION), cwd, &exclude)
         };
+        let unlinked = |cwd: &str| resume_target_in(std::slice::from_ref(&input_root), None, cwd, &[]).map(|found| found.id);
 
         assert_eq!(target("/c/work/app", &[]), Some(ResumeTarget { id: SESSION.to_string(), title: None }));
         assert_eq!(target("/c/work/api", &[]), Some(ResumeTarget { id: SESSION_C.to_string(), title: Some("Newer".to_string()) }));
         assert_eq!(target("/c/work/api", &[SESSION_C]), Some(ResumeTarget { id: SESSION_B.to_string(), title: Some("Older".to_string()) }));
         assert_eq!(target("/c/work/api", &[SESSION_B, SESSION_C]), None);
         assert_eq!(target("/c/work/docs", &[]), None);
+        assert_eq!(unlinked("/c/work/api"), Some(SESSION_C.to_string()));
+        assert_eq!(unlinked("/c/work/docs"), None);
         let _ = fs::remove_dir_all(&input_root);
     }
 

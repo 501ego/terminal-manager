@@ -387,7 +387,7 @@ function handleShortcut(
  * and the shell starts in `cwd`. Reports the shell exit code through `onExit`, output received while
  * hidden through `onActivity`, the return of the shell prompt through `onShellPrompt`, shell-reported
  * titles (see `dynamicTitle`) through `onTitle`, their cwd (see `titleCwd`) through `onCwd` and their branch (see
- * `titleBranch`) through `onBranch`. A tab with a `claudeSession` offers a bar that resumes a session, shown once
+ * `titleBranch`) through `onBranch`. A tab with a `claudeSession`, or that never had one (`offerFolder`), offers a bar that resumes a session, shown once
  * the shell has shown its first prompt and portaled into `resumeSlot` only while the pane is `focused`:
  * that session while `cwd` is the project folder it belongs to, else the newest session of the folder of `cwd`
  * that is not in `runningSessions` (`claude_resume_target`), or no bar when the folder has none.
@@ -413,6 +413,7 @@ export function TerminalPane({
   cwd,
   restored,
   claudeSession,
+  offerFolder,
   claudeTitle,
   claudeActive,
   runningSessions,
@@ -442,6 +443,8 @@ export function TerminalPane({
   cwd: string | null;
   restored: boolean;
   claudeSession: string | null;
+  /** Whether a tab without a `claudeSession` offers the newest session of its folder. */
+  offerFolder: boolean;
   claudeTitle: string | null;
   claudeActive: boolean;
   /** Ids of the Claude sessions running in any tab, comma-joined; the bar never offers one of them. */
@@ -1347,14 +1350,14 @@ export function TerminalPane({
 
   // `claude -r <id>` resumes the conversation in the shell's current folder, whatever project it came from, so
   // the bar offers this tab's session only inside its own folder; elsewhere it offers that folder's newest session
-  // not running in some tab (`claude_resume_target`). Checked again when Claude exits, since a session has no
+  // not running in some tab (`claude_resume_target`), as does a tab that never had one. Checked again when Claude exits, since a session has no
   // transcript before its first prompt.
   const [target, setTarget] = useState<{ key: string; id: string; title: string | null } | null>(null);
   // A session of another tab whose offer the user dismissed in this pane.
   const [dismissedId, setDismissedId] = useState<string | null>(null);
-  const resumeKey = claudeSession === null || cwd === null ? null : `${claudeSession}\n${cwd}\n${runningSessions}`;
+  const resumeKey = cwd === null || (claudeSession === null && !offerFolder) ? null : `${claudeSession ?? ""}\n${cwd}\n${runningSessions}`;
   useEffect(() => {
-    if (claudeSession === null || cwd === null || resumeKey === null || claudeActive) return;
+    if (cwd === null || resumeKey === null || claudeActive) return;
     let stale = false;
     const exclude = runningSessions === "" ? [] : runningSessions.split(",");
     invoke<{ id: string; title: string | null } | null>("claude_resume_target", {
@@ -1369,7 +1372,7 @@ export function TerminalPane({
       })
       .catch((error: unknown) => {
         logFailure("claude_resume_target")(error);
-        if (!stale) setTarget({ key: resumeKey, id: claudeSession, title: null });
+        if (!stale) setTarget(claudeSession === null ? null : { key: resumeKey, id: claudeSession, title: null });
       });
     return () => {
       stale = true;
