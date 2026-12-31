@@ -99,7 +99,7 @@ async function pythonChoices({ cwd, info, run }: Context): Promise<Choices> {
   const items: ChipItem[] = environments.map(({ path, version }) => {
     const current = path === info.venv;
     const activate = shellWord(`${near(path)}/${ACTIVATE}`);
-    return { label: near(path), group: "Environments", icon: "python", note: version, current, run: () => (current ? undefined : run("source", activate)) };
+    return { label: current ? near(path) : `Start ${near(path)}`, group: "Environments", icon: "python", note: version, current, run: () => (current ? undefined : run("source", activate)) };
   });
   items.push(...conda.map((path): ChipItem => ({ label: path, group: "Conda", icon: "python", current: path === info.conda, run: () => run("conda activate", shellWord(path)) })));
   if (info.venv !== "") items.push({ label: "Deactivate", group: "In use", icon: "close", detail: info.venv, run: () => run("deactivate") });
@@ -107,15 +107,15 @@ async function pythonChoices({ cwd, info, run }: Context): Promise<Choices> {
   if (!hasVenv) {
     items.push(
       ...installed.map(({ path, version }): ChipItem => ({
-        label: `New .venv with Python ${version}`,
-        group: "Create an environment here",
+        label: `Create .venv with Python ${version} and start it`,
+        group: "New environment",
         icon: "plus",
         detail: path,
         run: () => run(shellWord(path), `-m venv .venv && source .venv/${ACTIVATE}`),
       })),
     );
   }
-  return { items };
+  return { items, note: environments.length === 0 ? "This project has no Python environment yet. Once it has one, it starts by itself when you enter." : undefined };
 }
 
 async function nodeChoices({ cwd, info, run }: Context): Promise<Choices> {
