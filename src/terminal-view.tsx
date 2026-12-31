@@ -25,6 +25,7 @@ import { sendCommittedText } from "./ime-input";
 import { IS_WINDOWS } from "./platform";
 import { createWriteQueue } from "./write-queue";
 import { noteOutput } from "./output-clock";
+import { softwareRendering } from "./rendering";
 import { watchPrompt } from "./shell-prompt";
 import { watchCommands } from "./command-blocks";
 import { stepsTo } from "./click-cursor";
@@ -653,7 +654,7 @@ export function TerminalPane({
     term.loadAddon(fit);
     term.loadAddon(search);
     term.open(container);
-    loadWebgl(term);
+    if (!softwareRendering()) loadWebgl(term);
     fit.fit();
     termRef.current = term;
     fitRef.current = fit;

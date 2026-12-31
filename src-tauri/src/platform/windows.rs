@@ -250,6 +250,16 @@ extern "system" {
     fn GetProcessMemoryInfo(process: Handle, counters: *mut ProcessMemoryCounters, size: u32) -> i32;
 }
 
+/// WebView2 chooses by itself how it draws.
+pub(crate) fn choose_rendering() -> bool {
+    false
+}
+
+/// The variables the app set for itself, which its shells must not inherit: none.
+pub(crate) fn app_only_vars() -> &'static [&'static str] {
+    &[]
+}
+
 /// Nothing to do: the data folder is in the user's profile, whose ACL already closes it to other users.
 pub(crate) fn make_private(_dir: &Path) -> io::Result<()> {
     Ok(())

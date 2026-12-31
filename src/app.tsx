@@ -4,6 +4,7 @@ import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import { quietFor, settledTabs } from "./output-clock";
+import { loadRendering } from "./rendering";
 import { debugLog, setDebugLog } from "./debug-log";
 import { answerRequest, type AgentRequest } from "./agent-requests";
 import {
@@ -335,7 +336,7 @@ export function App() {
         setSettingsLoaded(true);
         return parsed;
       });
-    Promise.all([invoke<Profile[]>("profiles"), loaded, loadedSettings])
+    Promise.all([invoke<Profile[]>("profiles"), loaded, loadedSettings, loadRendering()])
       .then(async ([list, raw, initialSettings]) => {
         setProfiles(list);
         const saved = raw === null ? null : fromSaved(raw);

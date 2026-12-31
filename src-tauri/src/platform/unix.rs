@@ -9,6 +9,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -39,6 +40,38 @@ pub(crate) fn contain_process_tree() -> Result<(), String> {
 /// Nothing to do for a new shell (see `contain_process_tree`).
 pub(crate) fn contain_shell(_pid: u32) -> Result<(), String> {
     Ok(())
+}
+
+/// Tells WebKitGTK to draw without its GPU path, which a machine with no GPU runs on the CPU for the whole window at
+/// every frame.
+const COMPOSITING_OFF: &str = "WEBKIT_DISABLE_COMPOSITING_MODE";
+/// Whether the app set `COMPOSITING_OFF` itself, so that its shells do not inherit it.
+static COMPOSITING_OFF_BY_APP: AtomicBool = AtomicBool::new(false);
+
+/// Whether the window draws without a GPU, and makes the webview do so when the machine has none: software GL was
+/// asked for, or there is no render device. A `COMPOSITING_OFF` the user set decides instead (`0` with a GPU, else without).
+/// Call it once, before the webview exists and before any thread starts.
+pub(crate) fn choose_rendering() -> bool {
+    if let Some(choice) = env::var_os(COMPOSITING_OFF) {
+        return choice != "0";
+    }
+    let render_device = fs::read_dir("/dev/dri")
+        .is_ok_and(|entries| entries.flatten().any(|entry| entry.file_name().to_string_lossy().starts_with("renderD")));
+    let software = env::var_os("LIBGL_ALWAYS_SOFTWARE").is_some_and(|value| value == "1") || !render_device;
+    if software {
+        env::set_var(COMPOSITING_OFF, "1");
+        COMPOSITING_OFF_BY_APP.store(true, Ordering::Relaxed);
+    }
+    software
+}
+
+/// The variables the app set for itself, which its shells must not inherit.
+pub(crate) fn app_only_vars() -> &'static [&'static str] {
+    if COMPOSITING_OFF_BY_APP.load(Ordering::Relaxed) {
+        &[COMPOSITING_OFF]
+    } else {
+        &[]
+    }
 }
 
 /// Closes the folder `dir` to the other users of the machine: it holds what the terminals showed and the commands typed.

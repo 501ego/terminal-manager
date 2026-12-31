@@ -413,7 +413,7 @@ pub fn pty_spawn(
     let (program, args) = platform::shell_command(&profile, cwd.as_deref())?;
     let history = history_file(&app, &tab);
     let mut cmd = CommandBuilder::new(program);
-    for name in INHERITED_SESSION_MARKERS.iter().chain(&INHERITED_DIR_VARS) {
+    for name in INHERITED_SESSION_MARKERS.iter().chain(&INHERITED_DIR_VARS).chain(platform::app_only_vars()) {
         cmd.env_remove(name);
     }
     for arg in args {

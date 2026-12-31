@@ -39,6 +39,14 @@ input {
   height: 100%;
 }
 
+/*
+ * Inverted text of the default color, in the terminal drawn as text (see `rendering.ts`). With a minimum contrast, xterm
+ * 6.0.0 compares it with its own color and turns it gray.
+ */
+.terminal-view .xterm-bg-257:not([class*="xterm-fg-"]) {
+  color: var(--bg) !important;
+}
+
 .pane {
   box-sizing: border-box;
   width: 100%;
@@ -2107,8 +2115,8 @@ button.changes-button:hover {
 }
 
 /*
- * Claude works: its star turns and breathes. In steps, as every frame repaints the whole window where there is no GPU,
- * which at 60 a second took whole cores.
+ * Claude works: its star turns and breathes. In steps, as 60 frames a second took whole cores where there is no GPU. And
+ * only its opacity breathes: when the stroke changes, WebKit repaints the whole sidebar.
  */
 @keyframes spark-turn {
   to {
@@ -2118,11 +2126,9 @@ button.changes-button:hover {
 
 @keyframes spark-breathe {
   from {
-    stroke-width: 1.2;
     opacity: 0.55;
   }
   to {
-    stroke-width: 2.4;
     opacity: 1;
   }
 }

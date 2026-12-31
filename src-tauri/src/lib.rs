@@ -37,6 +37,15 @@ fn copy_text(text: String, app: tauri::AppHandle) -> Result<(), String> {
     rx.recv().map_err(|e| e.to_string())?
 }
 
+/// Whether the window draws without a GPU (see `platform::choose_rendering`).
+struct SoftwareRendering(bool);
+
+/// Whether the window draws without a GPU: there a terminal made of text costs far less than one drawn with WebGL.
+#[tauri::command]
+fn software_rendering(rendering: State<'_, SoftwareRendering>) -> bool {
+    rendering.0
+}
+
 /// Brings the main window to the front, restoring it if minimized.
 fn focus_main(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
@@ -65,6 +74,7 @@ fn timed<R: tauri::Runtime>(
 /// Starts the Tauri application with the PTY session registry and bridge commands.
 pub fn run() {
     applog::mark_start();
+    let software = platform::choose_rendering();
     let contained = platform::contain_process_tree();
     tauri::Builder::default()
         // Must be first: a second launch exits here instead of lingering without a window.
@@ -75,6 +85,7 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().build())
         .manage(pty::Sessions::default())
         .manage(CloseGuard::default())
+        .manage(SoftwareRendering(software))
         .setup(move |app| {
             match persist::root(app.handle()) {
                 Ok(dir) => match std::fs::create_dir_all(&dir) {
@@ -95,7 +106,12 @@ pub fn run() {
             applog::write(
                 "INFO",
                 "app",
-                &format!("app start version={} commit={} pid={}", env!("CARGO_PKG_VERSION"), env!("TM_COMMIT"), std::process::id()),
+                &format!(
+                    "app start version={} commit={} pid={} software_rendering={software}",
+                    env!("CARGO_PKG_VERSION"),
+                    env!("TM_COMMIT"),
+                    std::process::id()
+                ),
             );
             match contained {
                 Ok(()) => applog::write("INFO", "app", platform::CONTAINED),
@@ -190,7 +206,8 @@ pub fn run() {
             git::git_branches,
             versions::python_choices,
             versions::node_choices,
-            copy_text
+            copy_text,
+            software_rendering
         ]))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
