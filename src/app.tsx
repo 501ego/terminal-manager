@@ -61,6 +61,8 @@ const CLAUDE_SETTLE_POLL_MS = 500;
 const CLAUDE_TITLE_REFRESH_MS = 5000;
 /** Shorter commands never notify: the user is most likely still looking. */
 const NOTIFY_AFTER_MS = 10_000;
+/** How long the offer to reopen a closed tab stays on screen; the shortcut works after that too. */
+const CLOSED_NOTICE_MS = 6000;
 const WORKTREE_NAME = /^(?:[A-Za-z0-9][A-Za-z0-9._-]{0,63}|#\d{1,10})$/;
 
 /** A Claude Code hook event as `claude_events` returns it. */
@@ -187,6 +189,19 @@ export function App() {
   const [paneMenu, setPaneMenu] = useState<{ id: string; top: number; left: number } | null>(null);
   const [dropPreview, setDropPreview] = useState<DropTarget | null>(null);
   const [agentNotice, setAgentNotice] = useState<{ text: string } | null>(null);
+  const [closedNotice, setClosedNotice] = useState<string | null>(null);
+  const lastClosed = useRef<{ entry: unknown; count: number }>({ entry: undefined, count: 0 });
+  useEffect(() => {
+    const closed = state.closed ?? [];
+    const last = closed.at(-1);
+    // The list has a maximum length, so a new last entry tells a close, unless a reopen uncovered it.
+    const grew = last !== lastClosed.current.entry && closed.length >= lastClosed.current.count;
+    lastClosed.current = { entry: last, count: closed.length };
+    setClosedNotice(grew && last !== undefined ? displayTitle(last.tab) : null);
+    if (!grew) return undefined;
+    const timer = window.setTimeout(() => setClosedNotice(null), CLOSED_NOTICE_MS);
+    return () => window.clearTimeout(timer);
+  }, [state.closed]);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   useEffect(() => setDebugLog(settings.debugLog), [settings.debugLog]);
@@ -511,6 +526,11 @@ export function App() {
         if (profile !== undefined) addTab(profile[0], profile[1]);
         return;
       }
+      if (event.ctrlKey && event.shiftKey && !event.altKey && event.key.toLowerCase() === "t") {
+        event.preventDefault();
+        dispatch({ type: "reopen" });
+        return;
+      }
       if (event.ctrlKey && event.key === ",") {
         event.preventDefault();
         setSettingsOpen(true);
@@ -660,6 +680,9 @@ export function App() {
       ...tabItems,
       ...paneItems,
       ...claudeItems(),
+      ...(state.closed?.length
+        ? [{ label: `Reopen closed tab: ${displayTitle(state.closed[state.closed.length - 1].tab)}`, hint: "Ctrl+Shift+T", run: () => dispatch({ type: "reopen" }) }]
+        : []),
       { label: "Settings", hint: "App", run: () => setSettingsOpen(true) },
       { label: "Session history", hint: "Ctrl+Shift+H", run: () => setHistoryScope(historyScopeOf(activeTab)) },
       ...profiles.map(([profile, label]) => ({
@@ -953,6 +976,21 @@ export function App() {
                 onPointerUp={(event) => event.currentTarget.releasePointerCapture(event.pointerId)}
               />
             ))}
+          {closedNotice !== null && (
+            <div className="pane-notice action" role="status">
+              Closed {closedNotice}
+              <button
+                type="button"
+                title="Ctrl+Shift+T"
+                onClick={() => {
+                  setClosedNotice(null);
+                  dispatch({ type: "reopen" });
+                }}
+              >
+                Reopen
+              </button>
+            </div>
+          )}
           {agentNotice !== null && (
             <div className="pane-notice" role="status">
               {agentNotice.text}

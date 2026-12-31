@@ -92,6 +92,14 @@ export interface State {
   activeId: string | null;
   renamingId: string | null;
   nextId: number;
+  /** Tabs closed since the app started, newest last; `reopen` brings them back one by one. */
+  closed?: ClosedTab[];
+}
+
+/** A closed tab and the tab that followed it in its section, null for the last one. */
+export interface ClosedTab {
+  tab: Tab;
+  beforeId: string | null;
 }
 
 /** Sidebar layout persisted with the workspace. */
@@ -159,6 +167,8 @@ export const initialState: State = { tabs: [], sections: [], groups: [], activeI
 export type Action =
   | { type: "add"; profile: string; title: string; cwd?: string | null }
   | { type: "close"; id: string }
+  /** Opens again the tab closed last: its folder, name, color and Claude session, in a new shell. */
+  | { type: "reopen" }
   | { type: "activate"; id: string }
   | { type: "renameStart"; id: string }
   | { type: "renameCancel" }
@@ -217,6 +227,7 @@ const MAX_CWD_LENGTH = 4096;
 const SIDEBAR_MIN_WIDTH = 180;
 const SIDEBAR_MAX_WIDTH = 480;
 const MAX_CLAUDE_HISTORY = 5;
+const MAX_CLOSED_TABS = 10;
 const MAX_CLAUDE_TITLE = 120;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SAVED_ID_PATTERN = /^\d+$/;
@@ -679,11 +690,14 @@ function addTab(state: State, profile: string, title: string, cwd: string | null
   return { ...base, sections, tabs: [...base.tabs, tab], activeId: id, nextId: base.nextId + 1 };
 }
 
-function closeTab(state: State, id: string): State {
-  const index = state.tabs.findIndex((tab) => tab.id === id);
+function closeTab(current: State, id: string): State {
+  const index = current.tabs.findIndex((tab) => tab.id === id);
   if (index < 0) {
-    return state;
+    return current;
   }
+  const tab = current.tabs[index];
+  const beforeId = current.tabs.slice(index + 1).find((other) => other.sectionId === tab.sectionId)?.id ?? null;
+  const state = { ...current, closed: [...(current.closed ?? []), { tab, beforeId }].slice(-MAX_CLOSED_TABS) };
   const tabs = state.tabs.filter((tab) => tab.id !== id);
   const renamingId = state.renamingId === id ? null : state.renamingId;
   if (state.activeId !== id) {
@@ -691,6 +705,20 @@ function closeTab(state: State, id: string): State {
   }
   const next = index < tabs.length ? tabs[index] : tabs.at(index - 1);
   return { ...state, tabs, renamingId, activeId: next?.id ?? null };
+}
+
+function reopenTab(state: State): State {
+  const last = state.closed?.at(-1);
+  if (last === undefined) {
+    return state;
+  }
+  const id = String(state.nextId);
+  const sectionId = state.sections.some((section) => section.id === last.tab.sectionId) ? last.tab.sectionId : null;
+  // Not `restored`: the scrollback of a closed tab is gone. Its unsaved edits were discarded or saved on close.
+  const tab: Tab = { ...restoreTab(last.tab), id, sectionId, restored: false, dirty: false, lastExit: undefined, lastDurationMs: undefined, commandRunning: undefined };
+  const sections = state.sections.map((section) => (section.id === sectionId ? { ...section, collapsed: false } : section));
+  const added = { ...state, sections, tabs: [...state.tabs, tab], nextId: state.nextId + 1, closed: state.closed?.slice(0, -1) };
+  return activateTab(moveTab(added, id, last.beforeId, sectionId), id);
 }
 
 function renameTab(state: State, id: string, title: string): State {
@@ -839,6 +867,8 @@ export function reducer(state: State, action: Action): State {
       return addTab(state, action.profile, action.title, action.cwd ?? null);
     case "close":
       return closeTab(undock(state, action.id), action.id);
+    case "reopen":
+      return reopenTab(state);
     case "activate":
       return activateTab(state, action.id);
     case "renameStart":

@@ -177,6 +177,24 @@ input {
   pointer-events: none;
 }
 
+.pane-notice.action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.pane-notice button {
+  height: 22px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--accent);
+  color: var(--deep);
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .find-box {
   position: absolute;
   top: 8px;
