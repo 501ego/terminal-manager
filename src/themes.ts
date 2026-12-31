@@ -1,8 +1,7 @@
 import type { ITheme } from "@xterm/xterm";
-import { oneHalfDark } from "./one-half-dark";
 
 /** Identifier of a built-in color theme. */
-export type ThemeId =
+type BuiltInId =
   | "one-half-dark"
   | "one-half-light"
   | "dracula"
@@ -12,30 +11,123 @@ export type ThemeId =
   | "github-dark"
   | "zenwritten-dark"
   | "jellybeans"
-  | "apprentice";
+  | "apprentice"
+  | "github-light"
+  | "zenwritten-light";
+/** Identifier of a color theme: one of the app, or one made by the user. */
+export type ThemeId = BuiltInId | `custom-${number}`;
+
+export type Scheme = "dark" | "light";
+
+export const TERMINAL_COLORS = [
+  "foreground",
+  "background",
+  "cursor",
+  "cursorAccent",
+  "selectionBackground",
+  "black",
+  "red",
+  "green",
+  "yellow",
+  "blue",
+  "magenta",
+  "cyan",
+  "white",
+  "brightBlack",
+  "brightRed",
+  "brightGreen",
+  "brightYellow",
+  "brightBlue",
+  "brightMagenta",
+  "brightCyan",
+  "brightWhite",
+] as const satisfies readonly (keyof ITheme)[];
+export type TerminalColor = (typeof TERMINAL_COLORS)[number];
 
 /** App chrome colors, applied as CSS custom properties of the same name. */
-export type UiTokens = {
-  bg: string;
-  deep: string;
-  surface: string;
-  hover: string;
-  border: string;
-  text: string;
-  muted: string;
-  accent: string;
-  danger: string;
-  warning: string;
-  success: string;
+export const UI_COLORS = [
+  "bg",
+  "deep",
+  "surface",
+  "hover",
+  "border",
+  "text",
+  "muted",
+  "accent",
+  "danger",
+  "warning",
+  "success",
+  "tab-blue",
+  "tab-green",
+  "tab-yellow",
+  "tab-orange",
+  "tab-purple",
+  "tab-cyan",
+  "tab-red",
+  "tab-gray",
+] as const;
+export type UiTokens = Record<(typeof UI_COLORS)[number], string>;
+
+/** An xterm.js palette paired with app chrome colors. A selected text keeps its color without `selectionForeground`. */
+export interface Theme {
+  id: ThemeId;
+  label: string;
+  scheme: Scheme;
+  terminal: Record<TerminalColor, string> & { selectionForeground?: string };
+  ui: UiTokens;
+}
+
+/** The colors of the tabs in the dark themes of the app, and in the light ones. */
+const DARK_TABS = {
+  "tab-blue": "#61AFEF",
+  "tab-green": "#98C379",
+  "tab-yellow": "#E5C07B",
+  "tab-orange": "#D19A66",
+  "tab-purple": "#C678DD",
+  "tab-cyan": "#56B6C2",
+  "tab-red": "#E06C75",
+  "tab-gray": "#9DA5B4",
+};
+const LIGHT_TABS = {
+  "tab-blue": "#0E68A3",
+  "tab-green": "#497028",
+  "tab-yellow": "#805E12",
+  "tab-orange": "#8B5823",
+  "tab-purple": "#9044A5",
+  "tab-cyan": "#006F79",
+  "tab-red": "#AC3E4A",
+  "tab-gray": "#5C6471",
 };
 
-/** Built-in themes pairing an xterm.js palette with app chrome colors. */
-export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "light"; terminal: ITheme; ui: UiTokens }[] = [
+/** The themes of the app. */
+export const THEMES: readonly Theme[] = [
   {
     id: "one-half-dark",
     label: "One Half Dark",
     scheme: "dark",
-    terminal: oneHalfDark,
+    terminal: {
+      foreground: "#DCDFE4",
+      background: "#282C34",
+      cursor: "#A3B3CC",
+      cursorAccent: "#282C34",
+      selectionBackground: "#474E5D",
+      black: "#282C34",
+      red: "#E06C75",
+      green: "#98C379",
+      yellow: "#E5C07B",
+      blue: "#61AFEF",
+      magenta: "#C678DD",
+      cyan: "#56B6C2",
+      white: "#DCDFE4",
+      brightBlack: "#5A6374",
+      brightRed: "#E06C75",
+      brightGreen: "#98C379",
+      brightYellow: "#E5C07B",
+      brightBlue: "#61AFEF",
+      brightMagenta: "#C678DD",
+      brightCyan: "#56B6C2",
+      brightWhite: "#DCDFE4",
+    },
     ui: {
       bg: "#282C34",
       deep: "#21252B",
@@ -48,6 +140,7 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#E06C75",
       warning: "#E5C07B",
       success: "#98C379",
+      ...DARK_TABS,
     },
   },
   {
@@ -89,6 +182,7 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#E45649",
       warning: "#A66F00",
       success: "#3F8A3E",
+      ...LIGHT_TABS,
     },
   },
   {
@@ -130,6 +224,7 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#FF5555",
       warning: "#F1FA8C",
       success: "#50FA7B",
+      ...DARK_TABS,
     },
   },
   {
@@ -171,6 +266,7 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#F7768E",
       warning: "#E0AF68",
       success: "#9ECE6A",
+      ...DARK_TABS,
     },
   },
   {
@@ -212,6 +308,7 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#D57780",
       warning: "#EBCB8B",
       success: "#A3BE8C",
+      ...DARK_TABS,
     },
   },
   {
@@ -253,6 +350,7 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#FF8272",
       warning: "#FFD479",
       success: "#B4FA72",
+      ...DARK_TABS,
     },
   },
   {
@@ -294,6 +392,7 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#FF7B72",
       warning: "#D29922",
       success: "#3FB950",
+      ...DARK_TABS,
     },
   },
   {
@@ -335,6 +434,7 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#DE6E7C",
       warning: "#D68C67",
       success: "#8BAE68",
+      ...DARK_TABS,
     },
   },
   {
@@ -376,6 +476,7 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#E27373",
       warning: "#FFBA7B",
       success: "#94B979",
+      ...DARK_TABS,
     },
   },
   {
@@ -418,27 +519,109 @@ export const THEMES: readonly { id: ThemeId; label: string; scheme: "dark" | "li
       danger: "#AF5F5F",
       warning: "#FFFFAF",
       success: "#87AF87",
+      ...DARK_TABS,
+    },
+  },
+  {
+    id: "github-light",
+    label: "GitHub Light",
+    scheme: "light",
+    terminal: {
+      foreground: "#1F2328",
+      background: "#F6F8FA",
+      cursor: "#1F2328",
+      cursorAccent: "#F6F8FA",
+      selectionBackground: "#B6D7FF",
+      black: "#24292F",
+      red: "#CF222E",
+      green: "#116329",
+      yellow: "#4D2D00",
+      blue: "#0969DA",
+      magenta: "#8250DF",
+      cyan: "#1B7C83",
+      white: "#6E7781",
+      brightBlack: "#57606A",
+      brightRed: "#A40E26",
+      brightGreen: "#1A7F37",
+      brightYellow: "#633C01",
+      brightBlue: "#218BFF",
+      brightMagenta: "#A475F9",
+      brightCyan: "#3192AA",
+      brightWhite: "#8C959F",
+    },
+    ui: {
+      bg: "#F6F8FA",
+      deep: "#EAEEF2",
+      surface: "#FFFFFF",
+      hover: "#DFE4EA",
+      border: "#D0D7DE",
+      text: "#1F2328",
+      muted: "#59636E",
+      accent: "#0969DA",
+      danger: "#CF222E",
+      warning: "#9A6700",
+      success: "#1A7F37",
+      ...LIGHT_TABS,
+    },
+  },
+  {
+    id: "zenwritten-light",
+    label: "Zenwritten Light",
+    scheme: "light",
+    terminal: {
+      foreground: "#353535",
+      background: "#EEEEEE",
+      cursor: "#353535",
+      cursorAccent: "#EEEEEE",
+      selectionBackground: "#D7D7D7",
+      black: "#EEEEEE",
+      red: "#A8334C",
+      green: "#4F6C31",
+      yellow: "#944927",
+      blue: "#286486",
+      magenta: "#88507D",
+      cyan: "#3B8992",
+      white: "#353535",
+      brightBlack: "#C6C3C3",
+      brightRed: "#94253E",
+      brightGreen: "#3F5A22",
+      brightYellow: "#803D1C",
+      brightBlue: "#1D5573",
+      brightMagenta: "#7B3B70",
+      brightCyan: "#2B747C",
+      brightWhite: "#5C5C5C",
+    },
+    ui: {
+      bg: "#EEEEEE",
+      deep: "#E3E3E3",
+      surface: "#F7F7F7",
+      hover: "#D8D8D8",
+      border: "#C6C6C6",
+      text: "#353535",
+      muted: "#5C5C5C",
+      accent: "#286486",
+      danger: "#A8334C",
+      warning: "#944927",
+      success: "#4F6C31",
+      ...LIGHT_TABS,
     },
   },
 ];
 
-/** The themes to choose from for one mode of the system, or all of them for null. */
-export function themesFor(scheme: "dark" | "light" | null): typeof THEMES {
-  return scheme === null ? THEMES : THEMES.filter((theme) => theme.scheme === scheme);
+export const DEFAULT_THEMES = { theme: "one-half-dark", lightTheme: "one-half-light" } as const;
+
+/** The theme with the given `id`, built in or among `custom`; the first one when there is none. */
+export function themeById(id: ThemeId, custom: readonly Theme[]): Theme {
+  return [...THEMES, ...custom].find((theme) => theme.id === id) ?? THEMES[0];
 }
 
-/** Returns the built-in theme with the given `id`. */
-export function themeById(id: ThemeId): (typeof THEMES)[number] {
-  return THEMES.find((theme) => theme.id === id) ?? THEMES[0];
+/** `ui` as the CSS custom properties that the styles read. */
+export function uiVariables(ui: UiTokens): Record<string, string> {
+  return Object.fromEntries(Object.entries(ui).map(([key, value]) => [`--${key}`, value]));
 }
 
-/**
- * Writes every UI token of the theme onto the document root as a `--<key>` CSS custom property, and its scheme as the
- * `color-scheme` that native controls follow.
- */
-export function applyUiTheme({ scheme, ui }: Pick<(typeof THEMES)[number], "scheme" | "ui">): void {
+/** Writes the colors of the theme onto the document root, and its scheme as the `color-scheme` that native controls follow. */
+export function applyUiTheme({ scheme, ui }: Theme): void {
   document.documentElement.style.colorScheme = scheme;
-  for (const [key, value] of Object.entries(ui)) {
-    document.documentElement.style.setProperty(`--${key}`, value);
-  }
+  for (const [name, value] of Object.entries(uiVariables(ui))) document.documentElement.style.setProperty(name, value);
 }

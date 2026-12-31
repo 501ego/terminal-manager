@@ -1,88 +1,15 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { CloseDialog } from "./close-dialog";
+import { allThemes, isCustom, newTheme, withOwnScheme, withSavedTheme, withTheme, withValidThemes, withoutTheme } from "./custom-themes";
 import { useFocusBack } from "./focus-back";
 import { Icon, Keys, type IconName } from "./icons";
 import { installedFonts } from "./installed-fonts";
 import type { Profile } from "./tab-state";
-import { CHIP_NAMES, DEFAULT_SETTINGS, FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, zoomed, type ChipName, type Settings } from "./settings";
-import { themeById, themesFor, type ThemeId } from "./themes";
-
-function Card({ title, children }: Readonly<{ title?: string; children: ReactNode }>) {
-  return (
-    <section className="set-card">
-      {title !== undefined && <h3>{title}</h3>}
-      <div>{children}</div>
-    </section>
-  );
-}
-
-function RowText({ label, help }: Readonly<{ label: string; help?: string }>) {
-  return (
-    <span className="set-text">
-      <span>{label}</span>
-      {help !== undefined && <small>{help}</small>}
-    </span>
-  );
-}
-
-function Switch({ label, help, checked, onChange }: Readonly<{ label: string; help?: string; checked: boolean; onChange: (checked: boolean) => void }>) {
-  return (
-    <label className="set-row">
-      <RowText label={label} help={help} />
-      <input type="checkbox" role="switch" className="switch" checked={checked} onChange={(event) => onChange(event.target.checked)} />
-    </label>
-  );
-}
-
-type Options<T> = readonly (readonly [T, string])[];
-
-/** A few options side by side. */
-function Segments<T extends string | number>({
-  label,
-  help,
-  value,
-  options,
-  onChange,
-}: Readonly<{ label: string; help?: string; value: T; options: Options<T>; onChange: (value: T) => void }>) {
-  return (
-    <div className="set-row" role="group" aria-label={label}>
-      <RowText label={label} help={help} />
-      <span className="segments">
-        {options.map(([option, text]) => (
-          <button key={option} type="button" aria-pressed={option === value} onClick={() => onChange(option)}>
-            {text}
-          </button>
-        ))}
-      </span>
-    </div>
-  );
-}
-
-function Choice<T extends string | number>({
-  label,
-  help,
-  value,
-  options,
-  onChange,
-}: Readonly<{ label: string; help?: string; value: T; options: Options<T>; onChange: (value: T) => void }>) {
-  return (
-    <label className="set-row">
-      <RowText label={label} help={help} />
-      <select
-        value={value}
-        onChange={(event) => {
-          const chosen = options.find(([option]) => String(option) === event.target.value);
-          if (chosen !== undefined) onChange(chosen[0]);
-        }}
-      >
-        {options.map(([option, text]) => (
-          <option key={option} value={option}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
+import { CHIP_NAMES, FONT_FAMILIES, FONT_SIZES, SCROLLBACK_SIZES, zoomed, type ChipName, type Settings } from "./settings";
+import { Card, Choice, RowText, Segments, Switch } from "./settings-controls";
+import { ThemeEditor } from "./theme-editor";
+import { ThemeGallery } from "./theme-gallery";
+import type { Theme } from "./themes";
 
 const CHIP_LABELS: Record<ChipName, string> = { user: "User", python: "Python", node: "Node.js", folder: "Folder", git: "Git" };
 
@@ -99,40 +26,6 @@ function ChipsShown({ value, onChange }: Readonly<{ value: readonly ChipName[]; 
         ))}
       </span>
     </div>
-  );
-}
-
-/** Every theme as a small terminal painted with its own colors. */
-function ThemeGallery({ title, scheme, value, onChange }: Readonly<{ title: string; scheme: "dark" | "light" | null; value: ThemeId; onChange: (id: ThemeId) => void }>) {
-  return (
-    <section className="set-card">
-      <h3>{title}</h3>
-      <div className="themes">
-        {themesFor(scheme).map(({ id, label, ui, terminal }) => (
-          <button key={id} type="button" className="theme" aria-pressed={id === value} onClick={() => onChange(id)}>
-            <span className="theme-window" style={{ background: ui.bg, color: ui.text }}>
-              <span className="theme-side" style={{ background: ui.deep }}>
-                <i style={{ background: ui.accent }} />
-                <i style={{ background: ui.border }} />
-                <i style={{ background: ui.border }} />
-              </span>
-              <span className="theme-text">
-                <span>
-                  <b style={{ color: terminal.green }}>~/app</b> <b style={{ color: terminal.magenta }}>main</b>
-                </span>
-                <span>
-                  <b style={{ color: terminal.blue }}>npm</b> test
-                </span>
-                <span>
-                  <b style={{ color: terminal.yellow }}>42 ok</b> <b style={{ color: terminal.red }}>1 fail</b>
-                </span>
-              </span>
-            </span>
-            {label}
-          </button>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -189,17 +82,28 @@ const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string]
 ];
 
 /**
- * Modal editing `settings` live, in pages: every control reports the next settings through `onChange`; Done, Esc and a
- * click outside call `onClose`. Every value comes from a fixed option list or a switch.
+ * Modal editing `settings` live, in pages: every control reports the next settings through `onChange`; the close button,
+ * Esc and a click outside call `onClose`. A new theme starts from `shownTheme`, the one on screen.
  */
 export function SettingsDialog({
   settings,
+  shownTheme,
   profiles,
   onChange,
   onClose,
-}: Readonly<{ settings: Settings; profiles: Profile[]; onChange: (next: Settings) => void; onClose: () => void }>) {
+}: Readonly<{ settings: Settings; shownTheme: Theme; profiles: Profile[]; onChange: (next: Settings) => void; onClose: () => void }>) {
   const [page, setPage] = useState(PAGES[0].id);
+  // The theme being made or changed, as it was at the start, and the one it was made from; null while there is none.
+  const [draft, setDraft] = useState<{ theme: Theme; start: Theme; from: Theme } | null>(null);
+  // What waits for the user to give up the changes to a theme.
+  const [leaving, setLeaving] = useState<(() => void) | null>(null);
+  const [deleting, setDeleting] = useState<Theme | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   useFocusBack();
+  // What had the focus may be gone, and without it here Esc would reach nobody.
+  useEffect(() => {
+    if (document.activeElement === document.body) panelRef.current?.focus();
+  }, [page, draft === null, leaving, deleting]);
   // The family in use stays listed even when it is missing here.
   const [fonts] = useState(() => {
     const installed = installedFonts();
@@ -207,27 +111,47 @@ export function SettingsDialog({
   });
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation();
-    if (event.key === "Escape") onClose();
+    if (event.key !== "Escape") return;
+    if (draft === null) onClose();
+    else leave(() => undefined);
+  };
+  /** Closes the theme being changed and then runs `then`, once the user agrees to lose its changes if it has any. */
+  const leave = (then: () => void): void => {
+    const go = (): void => {
+      setDraft(null);
+      then();
+    };
+    if (draft === null || draft.theme === draft.start) go();
+    else setLeaving(() => go);
+  };
+  /** Opens a theme of the user, or a new one with the colors of a theme of the app. */
+  const edit = (from: Theme, asNew = !isCustom(from)): void => {
+    const theme = asNew ? newTheme(from, allThemes(settings)) : from;
+    setDraft({ theme, start: theme, from });
+  };
+  const save = (): void => {
+    if (draft === null) return;
+    onChange(withSavedTheme(settings, withOwnScheme({ ...draft.theme, label: draft.theme.label.trim() })));
+    setDraft(null);
   };
   const set =
     <K extends keyof Settings>(field: K) =>
     (value: Settings[K]): void =>
       onChange({ ...settings, [field]: value });
 
-  /** A light theme in use becomes the one of the light mode. */
-  const followSystem = (on: boolean): void => {
-    const themes = on && themeById(settings.theme).scheme === "light" ? { theme: DEFAULT_SETTINGS.theme, lightTheme: settings.theme } : {};
-    onChange({ ...settings, ...themes, followSystem: on });
-  };
-
   const pages: Record<string, ReactNode> = {
     appearance: (
       <>
         <Card>
-          <Switch label="Follow the system" help="A light and a dark theme, as the system changes mode" checked={settings.followSystem} onChange={followSystem} />
+          <Switch label="Follow the system" help="A light and a dark theme, as the system changes mode" checked={settings.followSystem} onChange={(followSystem) => onChange(withValidThemes({ ...settings, followSystem }))} />
         </Card>
-        <ThemeGallery title={settings.followSystem ? "Dark mode" : "Theme"} scheme={settings.followSystem ? "dark" : null} value={settings.theme} onChange={set("theme")} />
-        {settings.followSystem && <ThemeGallery title="Light mode" scheme="light" value={settings.lightTheme} onChange={set("lightTheme")} />}
+        <ThemeGallery
+          settings={settings}
+          onChoose={(theme) => onChange(withTheme(settings, theme))}
+          onNew={() => edit(shownTheme, true)}
+          onEdit={edit}
+          onDelete={setDeleting}
+        />
         <Card title="Text">
           <Choice label="Font" value={settings.fontFamily} options={fonts.map((font) => [font, font] as const)} onChange={set("fontFamily")} />
           <div className="set-row" role="group" aria-label="Font size">
@@ -337,29 +261,55 @@ export function SettingsDialog({
     <div
       className="close-dialog"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) leave(onClose);
       }}
     >
-      <div className="settings-panel" role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1} onKeyDown={onKeyDown}>
+      <div ref={panelRef} className={draft === null ? "settings-panel" : "settings-panel wide"} role="dialog" aria-modal="true" aria-label="Settings" tabIndex={-1} onKeyDown={onKeyDown}>
         <nav>
           <h2>Settings</h2>
           {PAGES.map(({ id, label, icon }, position) => (
-            <button key={id} type="button" autoFocus={position === 0} aria-current={id === page ? "page" : undefined} onClick={() => setPage(id)}>
+            <button key={id} type="button" autoFocus={position === 0} aria-current={id === page ? "page" : undefined} onClick={() => leave(() => setPage(id))}>
               <Icon name={icon} />
               {label}
             </button>
           ))}
         </nav>
-        <main key={page}>
+        <main key={draft === null ? page : "theme"}>
           <header>
-            <h2>{PAGES.find(({ id }) => id === page)?.label}</h2>
-            <button type="button" className="ib ib-24" aria-label="Close" title="Close (Esc)" onClick={onClose}>
+            <h2>{draft === null ? PAGES.find(({ id }) => id === page)?.label : settings.customThemes.some(({ id }) => id === draft.theme.id) ? "Edit theme" : "New theme"}</h2>
+            <button type="button" className="ib ib-24" aria-label="Close" title="Close (Esc)" onClick={() => leave(onClose)}>
               <Icon name="close" />
             </button>
           </header>
-          <div className="set-page">{pages[page]}</div>
+          {draft === null ? (
+            <div className="set-page">{pages[page]}</div>
+          ) : (
+            <ThemeEditor theme={draft.theme} from={draft.from} themes={allThemes(settings)} onChange={(theme) => setDraft({ ...draft, theme })} onSave={save} onCancel={() => leave(() => undefined)} />
+          )}
         </main>
       </div>
+      {leaving !== null && (
+        <CloseDialog
+          message="Leave without saving the changes to this theme?"
+          confirmLabel="Discard changes"
+          onCancel={() => setLeaving(null)}
+          onConfirm={() => {
+            setLeaving(null);
+            leaving();
+          }}
+        />
+      )}
+      {deleting !== null && (
+        <CloseDialog
+          message={`Delete the theme "${deleting.label}"?`}
+          confirmLabel="Delete"
+          onCancel={() => setDeleting(null)}
+          onConfirm={() => {
+            onChange(withoutTheme(settings, deleting.id));
+            setDeleting(null);
+          }}
+        />
+      )}
     </div>
   );
 }

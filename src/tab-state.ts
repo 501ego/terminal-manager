@@ -165,6 +165,12 @@ export const SWATCHES: ReadonlyArray<{ name: string; hex: string }> = [
   { name: "Gray", hex: "#9DA5B4" },
 ];
 
+/** The color `hex` a tab was given, as the theme in use paints it. */
+export function tabPaint(hex: string): string {
+  const swatch = SWATCHES.find((other) => other.hex === hex);
+  return swatch === undefined ? hex : `var(--tab-${swatch.name.toLowerCase()}, ${hex})`;
+}
+
 /** State before any tab is opened. */
 export const initialState: State = { tabs: [], sections: [], groups: [], activeId: null, renamingId: null, nextId: 0 };
 

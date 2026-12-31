@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from "react";
-import { useFocusBack } from "./focus-back";
+import { keepFocus, useFocusBack } from "./focus-back";
 
 /**
  * Generic confirm modal (window close, multi-line paste, unsaved text) showing `message`:
@@ -30,7 +30,7 @@ export function CloseDialog({
   };
 
   return (
-    <div className="close-dialog">
+    <div className="close-dialog" onMouseDown={keepFocus}>
       <div className="close-dialog-panel" role="dialog" aria-modal="true" onKeyDown={onKeyDown}>
         <p>{message}</p>
         <div>

@@ -1,5 +1,6 @@
 import { isRecord, type Profile } from "./tab-state";
-import { THEMES, type ThemeId } from "./themes";
+import { parseCustomThemes, withValidThemes } from "./custom-themes";
+import { DEFAULT_THEMES, type Theme, type ThemeId } from "./themes";
 
 /** Command separator placements offered in the settings dialog: off, or the side of the row the line sits on. */
 export const SEPARATOR_STYLES = ["off", "left", "center", "right"] as const;
@@ -36,6 +37,8 @@ export type Settings = {
   /** Uses `lightTheme` instead of `theme` while the system is in light mode. */
   followSystem: boolean;
   lightTheme: ThemeId;
+  /** The themes made by the user. */
+  customThemes: readonly Theme[];
   /** Veils the panes of a split view that do not have the focus. */
   dimPanes: boolean;
   /** Least contrast between a text and its background; xterm shifts the color of a text below it. 1 changes nothing. */
@@ -70,9 +73,10 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmMultilinePaste: true,
   confirmClose: true,
   commandSeparator: "left",
-  theme: "one-half-dark",
+  theme: DEFAULT_THEMES.theme,
   followSystem: false,
-  lightTheme: "one-half-light",
+  lightTheme: DEFAULT_THEMES.lightTheme,
+  customThemes: [],
   dimPanes: true,
   minContrast: 3,
   newTabHere: true,
@@ -150,14 +154,6 @@ function oneOf<T extends string>(value: unknown, options: readonly T[], fallback
   return options.find((option) => option === value) ?? fallback;
 }
 
-function themeOr(value: unknown, fallback: ThemeId): ThemeId {
-  return oneOf(
-    value,
-    THEMES.map((theme) => theme.id),
-    fallback,
-  );
-}
-
 function chipsOr(value: unknown): readonly ChipName[] {
   return Array.isArray(value) ? CHIP_NAMES.filter((name) => value.includes(name)) : DEFAULT_SETTINGS.chips;
 }
@@ -168,7 +164,7 @@ export function parseSettings(raw: string | null): Settings {
   if (!isRecord(doc)) {
     return DEFAULT_SETTINGS;
   }
-  return {
+  return withValidThemes({
     defaultProfile: typeof doc.defaultProfile === "string" ? doc.defaultProfile : DEFAULT_SETTINGS.defaultProfile,
     fontFamily: oneOf(doc.fontFamily, FONT_FAMILIES, DEFAULT_SETTINGS.fontFamily),
     fontSize: numberOr("fontSize", doc.fontSize),
@@ -179,9 +175,11 @@ export function parseSettings(raw: string | null): Settings {
     confirmMultilinePaste: booleanOr(doc.confirmMultilinePaste, DEFAULT_SETTINGS.confirmMultilinePaste),
     confirmClose: booleanOr(doc.confirmClose, DEFAULT_SETTINGS.confirmClose),
     commandSeparator: oneOf(doc.commandSeparator, SEPARATOR_STYLES, DEFAULT_SETTINGS.commandSeparator),
-    theme: themeOr(doc.theme, DEFAULT_SETTINGS.theme),
+    // Whether they exist is seen at the end, once the ones of the user are read.
+    theme: doc.theme as ThemeId,
     followSystem: booleanOr(doc.followSystem, DEFAULT_SETTINGS.followSystem),
-    lightTheme: themeOr(doc.lightTheme, DEFAULT_SETTINGS.lightTheme),
+    lightTheme: doc.lightTheme as ThemeId,
+    customThemes: parseCustomThemes(doc.customThemes),
     dimPanes: booleanOr(doc.dimPanes, DEFAULT_SETTINGS.dimPanes),
     minContrast: MIN_CONTRASTS.find((ratio) => ratio === doc.minContrast) ?? DEFAULT_SETTINGS.minContrast,
     newTabHere: booleanOr(doc.newTabHere, DEFAULT_SETTINGS.newTabHere),
@@ -192,7 +190,7 @@ export function parseSettings(raw: string | null): Settings {
     chips: chipsOr(doc.chips),
     autoVenv: booleanOr(doc.autoVenv, DEFAULT_SETTINGS.autoVenv),
     debugLog: booleanOr(doc.debugLog, DEFAULT_SETTINGS.debugLog),
-  };
+  });
 }
 
 /** Returns the profile with `id`, or the first available profile when `id` is null or unknown. */

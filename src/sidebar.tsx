@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState, type CSSProperties, type Dispatch, type KeyboardEvent, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { displayTitle, groupOf, sectionSignal, tabSignal, type Action, type Profile, type Section, type State, type Tab, type TabSignal } from "./tab-state";
+import { displayTitle, groupOf, sectionSignal, tabPaint, tabSignal, type Action, type Profile, type Section, type State, type Tab, type TabSignal } from "./tab-state";
 import { SignalMark } from "./signal-mark";
 import { Spark } from "./spark";
 import { Icon } from "./icons";
@@ -151,7 +151,7 @@ function SidebarStrip({
       <div
         key={tab.id}
         className={isActive(tab.id) ? "strip-item active" : "strip-item"}
-        style={{ "--tab-color": tab.color } as CSSProperties}
+        style={{ "--tab-color": tabPaint(tab.color) } as CSSProperties}
       >
         <button
           type="button"
@@ -491,7 +491,7 @@ export function Sidebar({
           <div
             ref={ghost}
             className={classes("drag-ghost", drag.kind)}
-            style={{ "--tab-color": draggedTab?.color ?? "var(--accent)", width: (rootRef.current?.clientWidth ?? 200) - 16 } as CSSProperties}
+            style={{ "--tab-color": draggedTab === undefined ? "var(--accent)" : tabPaint(draggedTab.color), width: (rootRef.current?.clientWidth ?? 200) - 16 } as CSSProperties}
           >
             {draggedTab === undefined ? SECTION_ICON : TERMINAL_ICON}
             <span className="tab-title">{draggedTab === undefined ? draggedSection?.name : displayTitle(draggedTab)}</span>

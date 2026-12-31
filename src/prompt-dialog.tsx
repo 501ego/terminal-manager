@@ -1,5 +1,5 @@
 import { useState, type KeyboardEvent } from "react";
-import { useFocusBack } from "./focus-back";
+import { keepFocus, useFocusBack } from "./focus-back";
 
 /**
  * Modal asking for one line of text: `message` above an input showing `placeholder`. Enter or the
@@ -46,7 +46,7 @@ export function PromptDialog({
   };
 
   return (
-    <div className="close-dialog">
+    <div className="close-dialog" onMouseDown={keepFocus}>
       <div className="close-dialog-panel" role="dialog" aria-modal="true" onKeyDown={onKeyDown}>
         <p>{message}</p>
         <input

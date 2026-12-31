@@ -48,7 +48,8 @@ import { trapTab } from "./focus-trap";
 import { SettingsDialog } from "./settings-dialog";
 import { DEFAULT_SETTINGS, parseSettings, resolveProfile, zoomed, type Settings } from "./settings";
 import { windowShortcut, type WindowShortcut } from "./shortcuts";
-import { applyUiTheme, themeById, type ThemeId } from "./themes";
+import { applyUiTheme, type Theme } from "./themes";
+import { allThemes, themeOf, withTheme } from "./custom-themes";
 import { CommandPalette } from "./command-palette";
 import { HistoryDialog } from "./history-dialog";
 import { StatusBar } from "./status-bar";
@@ -183,8 +184,9 @@ export function App() {
   }, []);
   /** The settings as they apply now, with the theme of the system's mode. */
   const ownSettings = settings.followSystem && !systemDark ? { ...settings, theme: settings.lightTheme } : settings;
-  const [triedTheme, setTriedTheme] = useState<ThemeId | null>(null);
-  const shownSettings = triedTheme === null ? ownSettings : { ...ownSettings, theme: triedTheme };
+  const [triedTheme, setTriedTheme] = useState<Theme | null>(null);
+  const shownSettings = triedTheme === null ? ownSettings : { ...ownSettings, theme: triedTheme.id };
+  const shownTheme = themeOf(shownSettings);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -467,8 +469,8 @@ export function App() {
   };
 
   useEffect(() => {
-    applyUiTheme(themeById(shownSettings.theme));
-  }, [shownSettings.theme]);
+    applyUiTheme(shownTheme);
+  }, [shownTheme]);
 
   useEffect(() => {
     // A drop nothing handled (e.g. a link dragged onto the status bar) must never navigate the webview.
@@ -695,8 +697,9 @@ export function App() {
     toggleReview: () => setReviewOpen(!reviewOpen),
     openSettings: () => setSettingsOpen(true),
     openHistory: () => setHistoryScope(historyScopeOf(activeTab)),
-    scheme: !settings.followSystem ? null : systemDark ? "dark" : "light",
-    setTheme: (theme) => changeSettings({ ...settings, [ownSettings === settings ? "theme" : "lightTheme"]: theme }),
+    // While it follows the system, only those of its mode: another one would not be seen.
+    themes: allThemes(settings).filter(({ scheme }) => !settings.followSystem || scheme === (systemDark ? "dark" : "light")),
+    setTheme: (theme) => changeSettings(withTheme(settings, theme)),
   });
   const openPaletteFile = (rel: string, listedCwd: string) => {
     if (activeId === null) return;
@@ -1022,6 +1025,7 @@ export function App() {
       {settingsOpen && (
         <SettingsDialog
           settings={settings}
+          shownTheme={shownTheme}
           profiles={profiles}
           onChange={changeSettings}
           onClose={() => setSettingsOpen(false)}

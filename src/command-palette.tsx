@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { logFailure } from "./app-log";
 import { Icon, Keys, type IconName } from "./icons";
-import { themeById, type ThemeId } from "./themes";
+import type { Theme } from "./themes";
 
 const MAX_ROWS = 50;
 
@@ -17,7 +17,7 @@ export type PaletteItem = {
   note?: string;
   run: () => void;
   /** Theme to try while the row is selected. */
-  theme?: ThemeId;
+  theme?: Theme;
 };
 
 type Row = PaletteItem & { key: string; score: number };
@@ -54,8 +54,7 @@ export function score(text: string, query: string): number | null {
   return gap === null ? null : 3 + gap / 1000;
 }
 
-function ThemeDot({ id }: Readonly<{ id: ThemeId }>) {
-  const { ui } = themeById(id);
+function ThemeDot({ ui }: Pick<Theme, "ui">) {
   return <span className="theme-dot" style={{ background: `linear-gradient(135deg, ${ui.bg} 50%, ${ui.accent} 50%)` }} />;
 }
 
@@ -101,8 +100,8 @@ export function CommandPalette({
   items: PaletteItem[];
   cwd: string | null;
   onOpenFile: (rel: string, listedCwd: string) => void;
-  /** Shows the window with theme `id`, or with its own for null. */
-  onPreview: (id: ThemeId | null) => void;
+  /** Shows the window with a theme, or with its own for null. */
+  onPreview: (theme: Theme | null) => void;
   onClose: () => void;
 }>) {
   const savedFocus = useRef(document.activeElement);
@@ -229,7 +228,7 @@ export function CommandPalette({
                 className={position === current ? "palette-item selected" : "palette-item"}
                 onClick={() => activate(row)}
               >
-                {row.theme === undefined ? <Icon name={row.icon} /> : <ThemeDot id={row.theme} />}
+                {row.theme === undefined ? <Icon name={row.icon} /> : <ThemeDot ui={row.theme.ui} />}
                 <span className="palette-text">
                   <span className="palette-label">{row.label}</span>
                   {row.detail !== undefined && <span className="palette-detail">{row.detail}</span>}

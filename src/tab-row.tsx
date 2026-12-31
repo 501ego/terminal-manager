@@ -4,7 +4,7 @@ import { Icon } from "./icons";
 import { useFocusBack } from "./focus-back";
 import { Spark } from "./spark";
 import { SignalMark, SignalShape } from "./signal-mark";
-import { displayTitle, tabSignal, type Action, type Tab } from "./tab-state";
+import { displayTitle, tabPaint, tabSignal, type Action, type Tab } from "./tab-state";
 
 let focusBeforeTitle: Element | null = null;
 
@@ -98,7 +98,7 @@ export function TabRow({
     <div
       ref={rowRef}
       className={className}
-      style={{ "--tab-color": tab.color } as CSSProperties}
+      style={{ "--tab-color": tabPaint(tab.color) } as CSSProperties}
       data-tab-id={tab.id}
       data-slide={`tab-${tab.id}`}
     >

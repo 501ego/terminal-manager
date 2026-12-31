@@ -9,3 +9,8 @@ export function useFocusBack(shown = true): void {
     if (shown) return () => void window.dispatchEvent(new Event(FOCUS_BACK));
   }, [shown]);
 }
+
+/** For the `onMouseDown` of a question: a press out of its fields leaves the focus where it is, or Esc would reach nobody. */
+export function keepFocus(event: Pick<MouseEvent, "target" | "preventDefault">): void {
+  if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
+}

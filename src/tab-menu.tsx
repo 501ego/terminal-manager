@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type Dispatch } from "react";
-import { canGrow, canSplit, groupOf, SWATCHES, type Action, type State, type Tab } from "./tab-state";
+import { canGrow, canSplit, groupOf, SWATCHES, tabPaint, type Action, type State, type Tab } from "./tab-state";
 import { leaves } from "./pane-layout";
 import { Icon, Keys, type IconName } from "./icons";
 
@@ -90,8 +90,8 @@ export function TabMenu({
             aria-label={swatch.name}
             title={swatch.name}
             style={{
-              background: swatch.hex,
-              boxShadow: swatch.hex === tab.color ? `0 0 0 2px var(--surface), 0 0 0 4px ${swatch.hex}` : undefined,
+              background: tabPaint(swatch.hex),
+              boxShadow: swatch.hex === tab.color ? `0 0 0 2px var(--surface), 0 0 0 4px ${tabPaint(swatch.hex)}` : undefined,
             }}
             onClick={() => dispatch({ type: "recolor", id: tab.id, color: swatch.hex })}
           />

@@ -39,7 +39,7 @@ import { shellPath } from "./shell-word";
 import { watchSuggest } from "./suggest";
 import { SuggestPopup, type SuggestView } from "./suggest-popup";
 import { dynamicTitle, isAnswerKey, titleBranch, titleCwd, type StartCommand } from "./tab-state";
-import { themeById } from "./themes";
+import { themeOf } from "./custom-themes";
 
 /** How much drawn output is reported at a time to the backend, which stops reading a terminal the window cannot keep up with. */
 const ACK_BYTES = 128 * 1024;
@@ -203,10 +203,8 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
     },
     [],
   );
-  const findColors = useMemo((): FindColors => {
-    const theme = themeById(settings.theme);
-    return { background: theme.terminal.background ?? theme.ui.bg, match: theme.ui.warning, active: theme.ui.accent };
-  }, [settings.theme]);
+  const theme = themeOf(settings);
+  const findColors = useMemo((): FindColors => ({ background: theme.terminal.background, match: theme.ui.warning, active: theme.ui.accent }), [theme]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -216,7 +214,7 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
 
     const initial = latest.current.settings;
     const term = new Terminal({
-      theme: themeById(initial.theme).terminal,
+      theme: themeOf(initial).terminal,
       windowsPty: IS_WINDOWS ? { backend: "conpty", buildNumber: 26200 } : undefined,
       fontFamily: fontStack(initial.fontFamily),
       fontSize: initial.fontSize,
@@ -727,18 +725,17 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
     term.options.cursorBlink = settings.cursorBlink;
     term.options.scrollback = settings.scrollback;
     term.options.minimumContrastRatio = settings.minContrast;
-    term.options.theme = themeById(settings.theme).terminal;
+    term.options.theme = theme.terminal;
     if (container.clientWidth > 0 && container.clientHeight > 0) {
       fitRef.current?.fit();
     }
-  }, [settings.fontFamily, settings.fontSize, settings.cursorStyle, settings.cursorBlink, settings.scrollback, settings.minContrast, settings.theme]);
+  }, [settings.fontFamily, settings.fontSize, settings.cursorStyle, settings.cursorBlink, settings.scrollback, settings.minContrast, theme]);
 
   useEffect(() => {
     const term = termRef.current;
     if (term === null) return;
-    const base = themeById(settings.theme).terminal;
-    term.options.theme = findOpen ? { ...base, selectionBackground: activeMatchBackground(findColors) } : base;
-  }, [findOpen, findColors, settings.theme]);
+    term.options.theme = findOpen ? { ...theme.terminal, selectionBackground: activeMatchBackground(findColors) } : theme.terminal;
+  }, [findOpen, findColors, theme]);
 
   useEffect(() => {
     const container = containerRef.current;

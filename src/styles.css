@@ -702,7 +702,8 @@ button.chip[aria-expanded="true"] {
   overflow-y: auto;
 }
 
-.set-card h3 {
+.set-card h3,
+.theme-gallery h3 {
   margin: 0 0 8px;
   color: var(--muted);
   font-size: 12px;
@@ -910,6 +911,441 @@ button.chip[aria-expanded="true"] {
 
 .theme-text b {
   font-weight: 400;
+}
+
+.theme-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.theme-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.theme-actions {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  display: flex;
+  gap: 3px;
+  opacity: 0;
+}
+
+.theme-tile:hover .theme-actions,
+.theme-actions:focus-within {
+  opacity: 1;
+}
+
+.theme-actions .ib {
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.theme-gallery {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.theme-gallery p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.gallery-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.plain-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--deep);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.plain-button:hover:enabled,
+label.plain-button:hover {
+  background: var(--hover);
+}
+
+.plain-button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.plain-button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--deep);
+  font-weight: 600;
+}
+
+/* Out of sight but still reached with Tab. */
+.plain-button input[type="file"] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.plain-button:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The theme editor: its controls, and beside them how the theme looks. */
+.settings-panel.wide {
+  width: min(1180px, calc(100vw - 32px));
+  height: min(820px, calc(100vh - 32px));
+}
+
+.theme-editor {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr) 40%;
+  flex-grow: 1;
+  min-height: 0;
+}
+
+.theme-editor aside {
+  padding: 4px 24px 0 0;
+}
+
+.theme-editor footer {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 24px;
+  border-top: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+}
+
+.theme-editor footer span {
+  flex-grow: 1;
+}
+
+.set-row.stacked {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+  padding: 11px 14px;
+}
+
+.set-field {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.set-field .menu-input {
+  width: 230px;
+  height: 30px;
+}
+
+.set-field small {
+  color: var(--danger);
+}
+
+.color-dots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.color-dot,
+.color-picker {
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.color-dot[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text);
+}
+
+.color-picker {
+  overflow: hidden;
+  flex-shrink: 0;
+  border: 1px solid var(--muted);
+  appearance: none;
+  background: transparent;
+}
+
+.color-picker::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.color-picker::-webkit-color-swatch {
+  border: 0;
+  border-radius: 0;
+}
+
+/* The one that opens every color, told by its ring. */
+.color-picker.any {
+  padding: 4px;
+  border: 0;
+  background: conic-gradient(red, yellow, lime, cyan, blue, magenta, red);
+}
+
+.color-picker.any::-webkit-color-swatch {
+  border-radius: 50%;
+}
+
+.palettes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  gap: 7px;
+}
+
+.palettes button {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--deep);
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.palettes button:hover {
+  color: var(--text);
+}
+
+.palettes button[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text);
+}
+
+.palettes span {
+  display: flex;
+  gap: 3px;
+}
+
+.palettes i {
+  flex: 1;
+  height: 16px;
+  border-radius: 3px;
+}
+
+.color-rows {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
+  gap: 2px 18px;
+  padding: 8px 14px;
+}
+
+.color-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  height: 34px;
+}
+
+.color-row > span {
+  flex-grow: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.color-row small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.color-row small.low {
+  color: var(--warning);
+}
+
+.color-row .menu-input {
+  width: 78px;
+  height: 26px;
+  padding: 0 8px;
+  background: var(--deep);
+  font-size: 12px;
+}
+
+.theme-warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Painted with the variables of the theme it shows, not those of the theme in use. */
+.theme-sample {
+  position: relative;
+  display: grid;
+  grid-template: minmax(0, 1fr) 24px / 38% minmax(0, 1fr);
+  height: 270px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--deep);
+  color: var(--text);
+  font-size: 11.5px;
+}
+
+.sample-side {
+  display: flex;
+  flex-direction: column;
+  grid-row: 1 / -1;
+  gap: 3px;
+  padding: 9px 7px;
+}
+
+.sample-side small {
+  padding: 0 8px 3px;
+  color: var(--muted);
+}
+
+.sample-side span {
+  overflow: hidden;
+  padding: 5px 8px;
+  border-left: 3px solid transparent;
+  border-radius: 5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sample-side .sample-active {
+  border-color: var(--tab-blue);
+  background: color-mix(in srgb, var(--tab-blue) 18%, transparent);
+  font-weight: 600;
+}
+
+.sample-side .sample-hover {
+  background: var(--hover);
+}
+
+.sample-side .sample-waiting {
+  color: var(--warning);
+}
+
+.sample-side .sample-done {
+  color: var(--success);
+}
+
+.sample-side .sample-failed {
+  color: var(--danger);
+}
+
+.theme-sample pre {
+  margin: 0;
+  overflow: hidden;
+  padding: 9px 11px;
+  font: 11.5px/1.6 'Cascadia Code PL', 'Cascadia Code', Consolas, monospace;
+}
+
+.sample-tabs {
+  display: flex;
+  gap: 4px;
+  margin-top: auto;
+  padding: 0 4px;
+}
+
+.sample-tabs i {
+  flex: 1;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.sample-ansi {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 3px;
+  margin-top: 9px;
+}
+
+.sample-ansi i {
+  height: 10px;
+  border-radius: 2px;
+}
+
+.sample-menu {
+  position: absolute;
+  right: 10px;
+  bottom: 32px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface);
+}
+
+.sample-menu small {
+  margin-left: 6px;
+  color: var(--muted);
+}
+
+.sample-menu b {
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: var(--accent);
+  color: var(--deep);
+}
+
+.sample-bar {
+  padding: 5px 11px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.sample-bar span {
+  margin-right: 8px;
+  color: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .theme-editor {
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  }
+
+  .theme-editor aside {
+    order: -1;
+    padding: 0 24px 12px;
+  }
+
+  .theme-sample {
+    height: 200px;
+  }
+
+  .sample-menu {
+    top: 10px;
+    bottom: auto;
+  }
 }
 
 .settings-panel button:focus-visible,
