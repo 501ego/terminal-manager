@@ -246,7 +246,7 @@ const MAX_CLAUDE_TITLE = 120;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SAVED_ID_PATTERN = /^\d+$/;
 const MAX_LAYOUT_DEPTH = 16;
-const TRAILING_BLANK_PATTERN = /(?:\r?\n|[ \t]|\x1b\[\d*[ABCD])+$/;
+const TRAILING_BLANK_PATTERN = /(?:\r?\n|[ \t]|\x1b\[[\d;]*[ABCDm])+$/;
 
 function updateTab(state: State, id: string, patch: Partial<Tab>): State {
   return { ...state, tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)) };
@@ -806,7 +806,7 @@ export function dynamicTitle(raw: string): string | null {
 }
 
 /**
- * Drops the empty viewport rows and the trailing cursor moves a serialized scrollback ends with,
+ * Drops the empty viewport rows and the trailing cursor moves and styles a serialized scrollback ends with,
  * so each restore does not stack another screen of blank lines.
  */
 export function trimScrollback(text: string): string {

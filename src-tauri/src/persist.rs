@@ -326,33 +326,15 @@ pub fn settings_save(json: String, app: AppHandle) -> Result<(), String> {
     atomic_write(&root(&app)?.join(SETTINGS_FILE), &json)
 }
 
-/// A tab's saved scrollback and when it was written (ms since the epoch, from the file; `None` if unreadable).
-#[derive(Debug, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SavedScrollback {
-    text: String,
-    saved_at: Option<u64>,
-}
-
-/// Reads the saved scrollback of `tab` with its own write time, which a tab not opened in the last session keeps
-/// from an older one; `None` when none was saved.
+/// Reads the saved scrollback of `tab`; `None` when none was saved.
 #[tauri::command(async)]
-pub fn scrollback_load(tab: String, app: AppHandle) -> Result<Option<SavedScrollback>, String> {
-    read_scrollback(&tab_file(&app, &tab, "scrollback")?)
-}
-
-fn read_scrollback(path: &Path) -> Result<Option<SavedScrollback>, String> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(failed("reading", path, &e)),
-    };
-    let saved_at = fs::metadata(path)
-        .and_then(|meta| meta.modified())
-        .ok()
-        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-        .and_then(|age| u64::try_from(age.as_millis()).ok());
-    Ok(Some(SavedScrollback { text, saved_at }))
+pub fn scrollback_load(tab: String, app: AppHandle) -> Result<Option<String>, String> {
+    let path = tab_file(&app, &tab, "scrollback")?;
+    match fs::read_to_string(&path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(failed("reading", &path, &e)),
+    }
 }
 
 /// Atomically writes the serialized scrollback `text` of `tab`.
@@ -511,23 +493,6 @@ mod tests {
         assert_eq!(image_bytes(&raw).unwrap().as_ref(), [137, 80, 78, 71]);
         assert_eq!(image_bytes(&json).unwrap().as_ref(), [137, 80, 78, 71]);
         assert!(image_bytes(&object).is_err());
-    }
-
-    #[test]
-    fn read_scrollback_returns_the_text_with_the_file_write_time_and_none_when_missing() {
-        let dir = std::env::temp_dir().join(format!("tm-scrollback-test-{}", std::process::id()));
-        let path = dir.join("7.scrollback");
-        let before = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as u64;
-
-        let actual_missing = read_scrollback(&path).unwrap();
-        atomic_write(&path, "saved lines").unwrap();
-        let actual = read_scrollback(&path).unwrap().unwrap();
-
-        fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(actual_missing, None);
-        assert_eq!(actual.text, "saved lines");
-        let saved_at = actual.saved_at.unwrap();
-        assert!(saved_at + 2_000 >= before, "mtime {saved_at} is not around now {before}");
     }
 
     fn record_line(cmd: &str, ts: u64) -> String {

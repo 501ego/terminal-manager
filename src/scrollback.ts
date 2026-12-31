@@ -13,17 +13,18 @@ export async function saveAllScrollback(): Promise<void> {
 }
 
 /**
- * Saves what `term` holds, up to `lines()` lines, as the scrollback of `tab`: from time to time and whenever
- * `saveAllScrollback` asks, if it `changed` since.
+ * Saves what `term` holds as the scrollback of `tab`: from time to time and whenever `saveAllScrollback` asks, if it
+ * `changed` since. Without the prompt at line `lastPrompt()`, as the shell prints a new one when the tab comes back.
  */
-export function keepScrollback(term: Terminal, tab: string, lines: () => number): { changed: () => void; dispose: () => void } {
+export function keepScrollback(term: Terminal, tab: string, lastPrompt: () => number | null): { changed: () => void; dispose: () => void } {
   const serializer = new SerializeAddon();
   term.loadAddon(serializer);
   let dirty = false;
   const write = async (): Promise<void> => {
     if (!dirty) return;
     dirty = false;
-    const text = trimScrollback(serializer.serialize({ scrollback: lines(), excludeAltBuffer: true, excludeModes: true }));
+    const end = lastPrompt() ?? term.buffer.normal.length;
+    const text = end === 0 ? "" : trimScrollback(serializer.serialize({ range: { start: 0, end: end - 1 }, excludeAltBuffer: true, excludeModes: true }));
     try {
       await invoke("scrollback_save", { tab, text });
     } catch (error) {
@@ -50,27 +51,13 @@ export function keepScrollback(term: Terminal, tab: string, lines: () => number)
   };
 }
 
-function lastContentLine(term: Terminal): number {
-  const buffer = term.buffer.active;
-  for (let index = buffer.length - 1; index >= 0; index--) {
-    if ((buffer.getLine(index)?.translateToString(true) ?? "").trim() !== "") return index;
-  }
-  return -1;
-}
-
-const write = (term: Terminal, text: string): Promise<void> => new Promise((resolve) => term.write(text, resolve));
-
-/** Shows in `term` the scrollback saved for `tab`, above a line with its date; nothing once `cancelled`. */
+/** Shows in `term` the scrollback saved for `tab`, with the cursor on the line under it; nothing once `cancelled`. */
 export async function replayScrollback(term: Terminal, tab: string, cancelled: () => boolean): Promise<void> {
-  const saved = await invoke<{ text: string; savedAt: number | null } | null>("scrollback_load", { tab }).catch((error: unknown) => {
+  const saved = await invoke<string | null>("scrollback_load", { tab }).catch((error: unknown) => {
     logFailure("scrollback_load")(error);
     return null;
   });
-  if (saved === null || cancelled()) return;
-  await write(term, `${trimScrollback(saved.text)}\x1b[0m`);
-  const last = lastContentLine(term);
-  const viewportRow = Math.max(last - term.buffer.active.baseY, 0) + 1;
-  const toEnd = last < 0 ? "\r" : `\x1b[${viewportRow};1H\r\n`;
-  const when = saved.savedAt === null ? "" : ` ${new Date(saved.savedAt).toLocaleString()}`;
-  await write(term, `${toEnd}\x1b[2m── session saved${when} ──\x1b[0m\r\n`);
+  const text = trimScrollback(saved ?? "");
+  if (text === "" || cancelled()) return;
+  await new Promise<void>((resolve) => term.write(`${text}\x1b[0m\r\n`, resolve));
 }

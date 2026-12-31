@@ -425,6 +425,8 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
         if (pendingStart !== null) return true;
         if (data === "P") {
           ownPrompt = true;
+          // Ctrl+L cleared the line it was on.
+          if (blocks.lastPrompt() === null) blocks.onPrompt();
           placeChips();
           latest.current.onChips();
           return true;
@@ -589,7 +591,7 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
       },
     });
 
-    const scrollback = keepScrollback(term, tab, () => latest.current.settings.scrollback);
+    const scrollback = keepScrollback(term, tab, blocks.lastPrompt);
 
     // Tauri delivers a message as `number[]` instead of an ArrayBuffer once its IPC fell back to postMessage. A throw
     // here would stop the Channel from delivering any later message to this tab, so it is caught and logged once.
