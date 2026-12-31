@@ -93,6 +93,14 @@ export function SettingsDialog({
               options={same(SEPARATOR_STYLES)}
               onChange={(value) => update("commandSeparator", value)}
             />
+            <Choice
+              label="Minimum text contrast"
+              title="Shifts the color of a text too close to its background"
+              value={settings.minContrast}
+              options={[[1, "off"], [3, "medium"], [4.5, "high"]]}
+              onChange={(value) => update("minContrast", value)}
+            />
+            <Toggle label="Dim panes without focus" checked={settings.dimPanes} onChange={(value) => update("dimPanes", value)} />
           </Group>
           <Group title="Terminal">
             <Choice

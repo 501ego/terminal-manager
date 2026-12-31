@@ -469,6 +469,22 @@ input {
   flex-direction: column;
 }
 
+/* A veil, not an opacity: it costs no repaint of the terminal under it. */
+.pane-slot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--deep);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 120ms;
+}
+
+.pane-slot.dimmed::after {
+  opacity: 0.4;
+}
+
 .pane-slot > .pane {
   flex: 1;
   min-height: 0;

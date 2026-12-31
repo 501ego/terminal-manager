@@ -820,7 +820,7 @@ export function App() {
               return (
                 <div
                   key={tab.id}
-                  className="pane-slot"
+                  className={settings.dimPanes && shownRects.size > 1 && tab.id !== activeId ? "pane-slot dimmed" : "pane-slot"}
                   style={{
                     left: `${box.left}%`,
                     top: `${box.top}%`,

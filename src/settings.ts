@@ -7,6 +7,9 @@ export const SEPARATOR_STYLES = ["off", "left", "center", "right"] as const;
 /** One entry of `SEPARATOR_STYLES`. */
 export type SeparatorStyle = (typeof SEPARATOR_STYLES)[number];
 
+/** Contrast ratios offered: none, and the WCAG minimum for large and for normal text. */
+export const MIN_CONTRASTS = [1, 3, 4.5] as const;
+
 /** What may show a desktop notification: nothing, long commands, or also a Claude that waits or finished. */
 export const NOTIFY_LEVELS = ["off", "commands", "all"] as const;
 
@@ -24,6 +27,10 @@ export type Settings = {
   /** Where the short line colored by the exit code is drawn below each finished command (bash only), or off. */
   commandSeparator: SeparatorStyle;
   theme: ThemeId;
+  /** Veils the panes of a split view that do not have the focus. */
+  dimPanes: boolean;
+  /** Least contrast between a text and its background; xterm shifts the color of a text below it. 1 changes nothing. */
+  minContrast: (typeof MIN_CONTRASTS)[number];
   /** Opens a new tab in the folder of the active one instead of the home folder. */
   newTabHere: boolean;
   /** What shows a desktop notification while the window is not in front. */
@@ -45,6 +52,8 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmClose: true,
   commandSeparator: "left",
   theme: "one-half-dark",
+  dimPanes: true,
+  minContrast: 3,
   newTabHere: true,
   notify: "all",
   debugLog: false,
@@ -137,6 +146,8 @@ export function parseSettings(raw: string | null): Settings {
       THEMES.map((theme) => theme.id),
       DEFAULT_SETTINGS.theme,
     ),
+    dimPanes: booleanOr(doc.dimPanes, DEFAULT_SETTINGS.dimPanes),
+    minContrast: MIN_CONTRASTS.find((ratio) => ratio === doc.minContrast) ?? DEFAULT_SETTINGS.minContrast,
     newTabHere: booleanOr(doc.newTabHere, DEFAULT_SETTINGS.newTabHere),
     notify: oneOf(doc.notify, NOTIFY_LEVELS, DEFAULT_SETTINGS.notify),
     debugLog: booleanOr(doc.debugLog, DEFAULT_SETTINGS.debugLog),

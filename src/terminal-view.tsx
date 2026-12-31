@@ -559,6 +559,7 @@ export function TerminalPane({
       cursorStyle: initial.cursorStyle,
       cursorBlink: initial.cursorBlink,
       scrollback: initial.scrollback,
+      minimumContrastRatio: initial.minContrast,
       allowProposedApi: true,
       // ConPTY + Git Bash sometimes drop the ESC of the bracketed-paste markers, leaving a literal
       // `[200~` in the command, so single-line pastes go plain; `onPaste` re-enables the markers for
@@ -1303,11 +1304,12 @@ export function TerminalPane({
     term.options.cursorStyle = settings.cursorStyle;
     term.options.cursorBlink = settings.cursorBlink;
     term.options.scrollback = settings.scrollback;
+    term.options.minimumContrastRatio = settings.minContrast;
     term.options.theme = themeById(settings.theme).terminal;
     if (container.clientWidth > 0 && container.clientHeight > 0) {
       fitRef.current?.fit();
     }
-  }, [settings.fontFamily, settings.fontSize, settings.cursorStyle, settings.cursorBlink, settings.scrollback, settings.theme]);
+  }, [settings.fontFamily, settings.fontSize, settings.cursorStyle, settings.cursorBlink, settings.scrollback, settings.minContrast, settings.theme]);
 
   useEffect(() => {
     const term = termRef.current;
