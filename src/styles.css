@@ -1385,7 +1385,7 @@ input {
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 34px;
+  height: 40px;
   padding: 0 12px;
   border: 1px solid color-mix(in srgb, var(--tab-color) 60%, transparent);
   border-radius: 7px;
@@ -1450,7 +1450,8 @@ input {
   height: 20px;
   border-radius: 6px;
   background: color-mix(in srgb, var(--tab-color) 22%, transparent);
-  color: var(--tab-color);
+  /* A little of the text color keeps a pale one readable on a light theme. */
+  color: color-mix(in srgb, var(--tab-color) 75%, var(--text));
 }
 
 .tab-row .tab-icon.number {
