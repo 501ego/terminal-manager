@@ -19,14 +19,16 @@ export interface GitDiff {
 /**
  * The answer of `command` about the repository of `cwd`; null until it comes, outside a repository or with no `cwd`.
  * Asked again whenever `moment` changes, and every `everyMs` while the window is in front, for what Claude and editors
- * write, but never while the answer before is still on its way: a large repository can take longer than that. The same
- * answer keeps its identity.
+ * write, but never while the answer before about the same folder is still on its way: a large repository can take longer than
+ * that, and a folder of the network may never answer. The same answer keeps its identity.
  */
 function useGit<T>(command: string, cwd: string | null, moment: string, everyMs: number): T | null {
   const [read, setRead] = useState<{ cwd: string; text: string; answer: T | null } | null>(null);
-  const last = useRef(Promise.resolve());
+  const last = useRef({ cwd, asked: Promise.resolve() });
   useEffect(() => {
     if (cwd === null) return undefined;
+    if (last.current.cwd !== cwd) last.current = { cwd, asked: Promise.resolve() };
+    const chain = last.current;
     let disposed = false;
     let waiting = false;
     const ask = async (): Promise<void> => {
@@ -39,7 +41,7 @@ function useGit<T>(command: string, cwd: string | null, moment: string, everyMs:
     const update = (): void => {
       if (waiting) return;
       waiting = true;
-      last.current = last.current
+      chain.asked = chain.asked
         .then(ask)
         .catch(logFailure(command))
         .finally(() => {

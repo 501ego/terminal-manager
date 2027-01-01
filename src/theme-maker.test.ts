@@ -115,6 +115,25 @@ test.each(each)("the intensity of each part of %s goes where the bar does, and c
   expect(text(0.9)).toBeGreaterThan(text(0.6));
 });
 
+test("a part taken to no intensity and back has its own hues again", () => {
+  const theme = THEMES[0];
+  const hue = (color: string): number => toLch(color)[2];
+  const grey = withIntensity(withIntensity(theme, "palette", 0), "highlight", 0);
+  expect(Math.max(...[grey.ui.danger, grey.ui.success, grey.ui.accent].map((color) => toLch(color)[1]))).toBeLessThan(0.02);
+  for (const part of ["palette", "highlight"] as const) expect(intensityOf(grey, part)).toBeLessThan(0.005);
+  const back = withIntensity(withIntensity(grey, "palette", 0.8), "highlight", 0.8);
+  for (const key of ["danger", "success", "warning", "accent"] as const) expect(Math.abs(hue(back.ui[key]) - hue(theme.ui[key]))).toBeLessThan(20);
+});
+
+test("a text goes away from what it is read on, also where the panels are not as the terminal", () => {
+  const field = FIELDS.find(({ id }) => id === "ui.deep")!;
+  const text = FIELDS.find(({ id }) => id === "ui.text")!;
+  for (const [id, panel] of [["one-half-dark", "#F0F0F0"], ["github-light", "#1B1F24"]] as const) {
+    const mixed = withContrast(field.write(THEMES.find((theme) => theme.id === id)!, panel));
+    for (const target of [0.6, 0.9]) expect(contrast(text.read(withIntensity(mixed, "text", target)), panel)).toBeGreaterThan(3);
+  }
+});
+
 test.each(each)("every text of %s reads", (_, theme) => {
   expect(labels(theme)).toEqual([]);
 });

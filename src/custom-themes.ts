@@ -4,7 +4,6 @@ import { isRecord } from "./tab-state";
 import { DEFAULT_THEMES, TERMINAL_COLORS, THEMES, UI_COLORS, themeById, type Theme, type ThemeId } from "./themes";
 
 export const NAME_MAX = 40;
-const THEMES_MAX = 100;
 const CUSTOM_ID = /^custom-\d+$/;
 
 /** Every theme to choose from: those of the app, then those of the user. */
@@ -46,7 +45,7 @@ function parseTheme(value: unknown): Theme[] {
 /** The themes of the user in `settings.json`, without the ones that are damaged or repeated. */
 export function parseCustomThemes(value: unknown): Theme[] {
   if (!Array.isArray(value)) return [];
-  const themes = value.slice(0, THEMES_MAX).flatMap(parseTheme);
+  const themes = value.flatMap(parseTheme);
   return themes.filter((theme, at) => themes.findIndex(({ id }) => id === theme.id) === at);
 }
 

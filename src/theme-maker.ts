@@ -222,6 +222,8 @@ export function sameTheme(a: Theme, b: Theme): boolean {
 
 /** Under this chroma a color is a grey, whose hue means nothing. */
 const GREY = 0.004;
+/** The chroma the bar leaves at least in a color that means something: it looks like a grey, and its hue can come back. */
+const TRACE = 0.012;
 
 /** The colors of a `part` whose intensity can be changed; of the texts, those that are read. */
 const intenseFields = (part: Part): ColorField[] => FIELDS.filter((field) => field.part === part && (part !== "text" || field.on !== undefined));
@@ -230,13 +232,16 @@ const intenseFields = (part: Part): ColorField[] => FIELDS.filter((field) => fie
 function intensityIn(theme: Theme, field: ColorField): { value: number; most: number; withValue: (value: number) => string } {
   const [lightness, chroma, ownHue] = toLch(field.read(theme));
   if (field.part === "text") {
-    const back = toLch(field.on?.(theme) ?? theme.ui.bg)[0];
-    const most = (isDark(theme.ui.bg) ? 1 : 0) - back;
+    const on = field.on?.(theme) ?? theme.ui.bg;
+    const back = toLch(on)[0];
+    const most = (isDark(on) ? 1 : 0) - back;
     return { value: Math.min(1, Math.max(0, (lightness - back) / most)), most: Math.abs(most), withValue: (value) => toHex([back + most * value, chroma, ownHue]) };
   }
   const hue = chroma < GREY ? toLch(theme.ui.accent)[2] : ownHue;
   const most = maxChroma(lightness, hue);
-  return { value: most < GREY ? 0 : Math.min(1, chroma / most), most, withValue: (value) => toHex([lightness, most * value, hue]) };
+  const least = field.part === "background" ? 0 : Math.min(TRACE, chroma);
+  const room = most - least;
+  return { value: room < GREY ? 0 : Math.min(1, (chroma - least) / room), most: Math.max(0, room), withValue: (value) => toHex([lightness, least + room * value, hue]) };
 }
 
 /** How intense the colors of a `part` of `theme` are together, from 0 to 1; one that can hardly change, as a white, hardly counts. */

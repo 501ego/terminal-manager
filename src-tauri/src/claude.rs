@@ -135,11 +135,9 @@ fn register_hook_in(path: &Path, script: &Path) -> Result<bool, String> {
     let Some(text) = with_hook(current.as_deref().unwrap_or("{}"), script)? else {
         return Ok(false);
     };
-    if current.is_some() {
-        platform::save_text(path, &text)?;
-    } else {
-        persist::atomic_write(path, &text)?;
-    }
+    // Where a link leads, so that it stays one.
+    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    persist::atomic_write(&real, &text)?;
     Ok(true)
 }
 
@@ -693,6 +691,26 @@ mod tests {
         let kept = fs::read_to_string(home.join(".claude/settings.json")).expect("read settings");
         let _ = fs::remove_dir_all(&home);
         assert!(kept.starts_with("{\n  \"model\": \"opus\",\n  \"hooks\""), "{kept}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn register_hook_in_keeps_the_mode_and_the_link_of_the_settings() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = std::env::temp_dir().join(format!("tm-linked-settings-{}", std::process::id()));
+        fs::create_dir_all(&home).expect("create a folder");
+        let (real, link) = (home.join("dotfile.json"), home.join("settings.json"));
+        fs::write(&real, "{}").expect("write settings");
+        fs::set_permissions(&real, PermissionsExt::from_mode(0o600)).expect("set the mode");
+        std::os::unix::fs::symlink(&real, &link).expect("link");
+
+        let changed = register_hook_in(&link, &home.join(HOOK_FILE));
+        let (is_link, mode) = (link.is_symlink(), fs::metadata(&real).expect("read the mode").permissions().mode() & 0o777);
+        let text = fs::read_to_string(&real).expect("read settings");
+
+        let _ = fs::remove_dir_all(&home);
+        assert_eq!((changed, is_link, mode), (Ok(true), true, 0o600));
+        assert!(text.contains(HOOK_FILE), "{text}");
     }
 
     #[test]

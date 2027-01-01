@@ -1,4 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use tauri::{Emitter, Manager, State, WindowEvent};
 
@@ -18,12 +20,28 @@ mod versions;
 
 /// Close interception switch; while unarmed every window close proceeds.
 #[derive(Default)]
-pub struct CloseGuard(AtomicBool);
+pub struct CloseGuard {
+    armed: AtomicBool,
+    /// When the interface was first asked to close and has not answered yet.
+    asked: Mutex<Option<Instant>>,
+}
 
-/// Arms the close guard; the frontend calls it once its `close-requested` listener is live.
+/// An interface that takes longer than this to answer hangs, and the next try closes the window without it.
+const CLOSE_ANSWER: Duration = Duration::from_secs(3);
+
+impl CloseGuard {
+    /// Whether the interface is to be asked before the window closes.
+    fn asks(&self) -> bool {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        self.armed.load(Ordering::SeqCst) && asked.get_or_insert_with(Instant::now).elapsed() < CLOSE_ANSWER
+    }
+}
+
+/// Arms the close guard: the frontend calls it once its `close-requested` listener is live, and for each event it gets.
 #[tauri::command]
 fn close_guard_arm(guard: State<'_, CloseGuard>) {
-    guard.0.store(true, Ordering::SeqCst);
+    guard.armed.store(true, Ordering::SeqCst);
+    *guard.asked.lock().unwrap_or_else(PoisonError::into_inner) = None;
 }
 
 /// Puts `text` on the clipboard, for Linux, where the webview may refuse to.
@@ -135,10 +153,9 @@ pub fn run() {
         })
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
-                let armed = window.state::<CloseGuard>().0.load(Ordering::SeqCst);
-                let guard = if armed { "armed" } else { "unarmed" };
-                applog::write("INFO", "app", &format!("window close requested guard={guard}"));
-                if !armed {
+                let asks = window.state::<CloseGuard>().asks();
+                applog::write("INFO", "app", &format!("window close requested asks={asks}"));
+                if !asks {
                     return;
                 }
                 match window.emit("close-requested", ()) {
@@ -217,4 +234,19 @@ pub fn run() {
                 applog::write("INFO", "app", "app exit");
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_interface_is_asked_to_close_unless_it_is_not_there_or_hangs() {
+        let guard = CloseGuard::default();
+        assert!(!guard.asks());
+        guard.armed.store(true, Ordering::SeqCst);
+        assert!(guard.asks() && guard.asks());
+        *guard.asked.lock().unwrap() = Instant::now().checked_sub(CLOSE_ANSWER);
+        assert!(!guard.asks());
+    }
 }

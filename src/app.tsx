@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { quietFor } from "./output-clock";
 import { loadRendering } from "./rendering";
@@ -49,6 +49,7 @@ import { SettingsDialog } from "./settings-dialog";
 import { DEFAULT_SETTINGS, parseSettings, resolveProfile, zoomed, type Settings } from "./settings";
 import { windowShortcut, type WindowShortcut } from "./shortcuts";
 import { applyUiTheme, type Theme } from "./themes";
+import { useListener } from "./use-listener";
 import { allThemes, themeOf, withTheme } from "./custom-themes";
 import { dimStyles } from "./dim-text";
 import { CommandPalette } from "./command-palette";
@@ -186,6 +187,8 @@ export function App() {
   /** The settings as they apply now, with the theme of the system's mode. */
   const ownSettings = settings.followSystem && !systemDark ? { ...settings, theme: settings.lightTheme } : settings;
   const [triedTheme, setTriedTheme] = useState<Theme | null>(null);
+  // The app follows a color that is dragged as fast as it can, without holding the drag back.
+  const tryTheme = useCallback((theme: Theme | null) => startTransition(() => setTriedTheme(theme)), []);
   const shownSettings = triedTheme === null ? ownSettings : { ...ownSettings, theme: triedTheme.id, customThemes: [triedTheme, ...ownSettings.customThemes] };
   const shownTheme = themeOf(shownSettings);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -224,31 +227,19 @@ export function App() {
     window.addEventListener("keydown", trapTab, true);
     return () => window.removeEventListener("keydown", trapTab, true);
   }, []);
-  useEffect(() => {
-    let stop: UnlistenFn | null = null;
-    let disposed = false;
+  // From Tauri, as the page only gets the names of the files, not their paths.
+  useListener("drag_drop", () => {
     const paneAt = (x: number, y: number): string | null =>
       document.elementFromPoint(x / devicePixelRatio, y / devicePixelRatio)?.closest<HTMLElement>("[data-pane]")?.dataset.pane ?? null;
-    // From Tauri, as the page only gets the names of the files, not their paths.
-    getCurrentWebview()
-      .onDragDropEvent(({ payload }) => {
-        const pane = payload.type === "leave" ? null : paneAt(payload.position.x, payload.position.y);
-        const target = pane !== null && paneActions.has(pane) ? pane : null;
-        setFileTarget(payload.type === "drop" ? null : target);
-        if (payload.type !== "drop" || target === null) return;
-        dispatch({ type: "activate", id: target });
-        paneActions.get(target)?.pasteFiles(payload.paths);
-      })
-      .then((unlisten) => {
-        if (disposed) unlisten();
-        else stop = unlisten;
-      })
-      .catch(logFailure("drag_drop"));
-    return () => {
-      disposed = true;
-      stop?.();
-    };
-  }, []);
+    return getCurrentWebview().onDragDropEvent(({ payload }) => {
+      const pane = payload.type === "leave" ? null : paneAt(payload.position.x, payload.position.y);
+      const target = pane !== null && paneActions.has(pane) ? pane : null;
+      setFileTarget(payload.type === "drop" ? null : target);
+      if (payload.type !== "drop" || target === null) return;
+      dispatch({ type: "activate", id: target });
+      paneActions.get(target)?.pasteFiles(payload.paths);
+    });
+  });
   /** Tells the user about tab `id` through the desktop when the window is not in front. */
   const notifyAway = (level: "commands" | "claude", id: string, text: string): void => {
     const allowed = settingsRef.current.notify;
@@ -257,20 +248,7 @@ export function App() {
     if (tab === undefined) return;
     invoke("notify", { tab: id, title: displayTitle(tab), body: text }).catch(logFailure("notify"));
   };
-  useEffect(() => {
-    let stop: UnlistenFn | null = null;
-    let disposed = false;
-    listen<string>("notification-open", ({ payload }) => dispatch({ type: "activate", id: payload }))
-      .then((unlisten) => {
-        if (disposed) unlisten();
-        else stop = unlisten;
-      })
-      .catch(logFailure("notification_open"));
-    return () => {
-      disposed = true;
-      stop?.();
-    };
-  }, []);
+  useListener("notification_open", () => listen<string>("notification-open", ({ payload }) => dispatch({ type: "activate", id: payload })));
   const started = useRef(false);
   // When a key that answers a prompt of Claude was last typed in each tab.
   const answeredAt = useRef(new Map<string, number>());
@@ -364,31 +342,20 @@ export function App() {
     return () => window.clearTimeout(timer);
   }, [state.tabs, state.sections, state.groups, state.activeId, sidebarWidth, sidebarCollapsed, savesEnabled]);
 
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: UnlistenFn | null = null;
-    listen("close-requested", () => {
+  useListener("close_requested", async () => {
+    const stop = await listen("close-requested", () => {
+      // Says that this window does not hang.
+      invoke("close_guard_arm").catch(logFailure("close_guard_arm"));
       const tabs = snapshot.current.state.tabs;
       if (settingsRef.current.confirmClose || tabs.some((tab) => tab.dirty === true || claudeWorking(tab))) {
         setCloseOpen(true);
       } else {
         confirmCloseRef.current();
       }
-    })
-      .then((stop) => {
-        if (disposed) {
-          stop();
-          return Promise.resolve();
-        }
-        unlisten = stop;
-        return invoke<void>("close_guard_arm");
-      })
-      .catch(logFailure("close_guard_arm"));
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-  }, []);
+    });
+    await invoke("close_guard_arm");
+    return stop;
+  });
 
   useClaudeEvents({
     tabs: () => snapshot.current.state.tabs,
@@ -1031,7 +998,7 @@ export function App() {
           shownTheme={shownTheme}
           profiles={profiles}
           onChange={changeSettings}
-          onTry={setTriedTheme}
+          onTry={tryTheme}
           onClose={() => setSettingsOpen(false)}
         />
       )}

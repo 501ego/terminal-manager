@@ -13,7 +13,8 @@ const MARK_MS = 1600;
 
 /** Follows the commands a shell reports with OSC 133, to go from one to another and to take the output of one. */
 export interface CommandBlocks extends IDisposable {
-  onPrompt: () => void;
+  /** The shell prints its prompt from here on, or just `printed` it alone on the screen. */
+  onPrompt: (printed?: boolean) => void;
   onOutput: () => void;
   onEnd: () => void;
   /** The first line of the prompt that waits, or of the one whose program fills the screen; null when there is none. */
@@ -75,11 +76,12 @@ export function watchCommands(term: Terminal): CommandBlocks {
   };
 
   return {
-    onPrompt: () => {
+    onPrompt: (printed = false) => {
       const last = blocks.at(-1);
       // The shell draws its prompt again on a resize or Ctrl+L: still the same command.
       if (last !== undefined && last.output === null) drop(blocks.pop() as Block);
-      blocks.push({ prompt: term.registerMarker(0), promptX: term.buffer.active.cursorX, output: null, end: null });
+      const { cursorX, cursorY } = term.buffer.active;
+      blocks.push({ prompt: term.registerMarker(printed ? -cursorY : 0), promptX: printed ? 0 : cursorX, output: null, end: null });
       if (blocks.length > MAX_BLOCKS) drop(blocks.shift() as Block);
     },
     onOutput: () => {

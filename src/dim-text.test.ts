@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import type { Terminal } from "@xterm/xterm";
 import { expect, test } from "vitest";
 import { contrast } from "./color";
@@ -20,7 +21,22 @@ test("without a least contrast a dim text keeps half of its color, as xterm has 
 test("there is a style for the text and for each color of the palette", () => {
   const rules = dimStyles(LIGHT, 4.5).split("\n");
   expect(rules).toHaveLength(17);
-  expect(rules[8]).toBe(`.xterm-rows .xterm-fg-7.xterm-dim.xterm-dim.xterm-dim{color:${dimColor(LIGHT.terminal.white, LIGHT.terminal.background, 4.5)}}`);
+  expect(rules[8]).toContain(`{color:${dimColor(LIGHT.terminal.white, LIGHT.terminal.background, 4.5)}}`);
+});
+
+test("the styles are for the texts on the background of the terminal, in a color of the theme", () => {
+  const selectors = dimStyles(LIGHT, 4.5)
+    .split("\n")
+    .map((rule) => rule.slice(0, rule.indexOf("{")));
+  const styled = (classes: string): number[] => {
+    document.body.innerHTML = `<div class="xterm-rows"><span class="${classes}"></span></div>`;
+    return selectors.flatMap((selector, at) => (document.querySelector(selector) === null ? [] : [at]));
+  };
+  expect(styled("xterm-dim")).toEqual([0]);
+  expect(styled("xterm-dim xterm-fg-7")).toEqual([8]);
+  expect(styled("xterm-dim xterm-fg-12")).toEqual([13]);
+  // One of the palette of 256, an inverse text and one with a background.
+  for (const other of ["xterm-dim xterm-fg-208", "xterm-dim xterm-bg-257 xterm-fg-257", "xterm-dim xterm-bg-1 xterm-fg-7", "xterm-fg-7"]) expect(styled(other)).toEqual([]);
 });
 
 test("WebGL gets the same colors, and those of no theme stay as xterm has them", () => {

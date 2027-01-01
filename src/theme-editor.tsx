@@ -116,7 +116,8 @@ export function ThemeEditor({
         const last = past.current.at(-1);
         const next = withIntensity(last?.step === step ? last.theme : theme, part, value);
         change(next, step);
-        return next;
+        // A step too small for the colors, which are rounded, still moves the bar.
+        return sameTheme(next, theme) ? theme : next;
       }}
     />
   );

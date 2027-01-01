@@ -3,6 +3,7 @@ import { Terminal } from "@xterm/xterm";
 import { expect, test, vi } from "vitest";
 import { readLines, watchCommands } from "./command-blocks";
 import { keepScrollback, replayScrollback, saveAllScrollback } from "./scrollback";
+import { trimScrollback } from "./tab-state";
 
 const files = vi.hoisted(() => new Map<string, string>());
 vi.mock("@tauri-apps/api/core", () => ({
@@ -75,4 +76,35 @@ test("output without a line end stays, and so does that of a command that was st
   await saveAllScrollback();
   expect(files.get("4")).toBe("");
   kept.dispose();
+});
+
+test("a prompt printed again by Ctrl+L, which takes the line it was on, is not kept either", async () => {
+  const term = new Terminal({ cols: 40, rows: 12, allowProposedApi: true });
+  const write = (text: string): Promise<void> => new Promise((resolve) => term.write(text, resolve));
+  const blocks = watchCommands(term);
+  const kept = keepScrollback(term, "5", blocks.lastPrompt);
+  await write("old\r\n".repeat(20));
+  for (const prompt of ["$ ", "~/app\r\n$ "]) {
+    blocks.onPrompt();
+    await write(`${prompt}\x1b[H\x1b[2J${prompt}`);
+    expect(blocks.lastPrompt()).toBeNull();
+    blocks.onPrompt(true);
+    expect(blocks.lastPrompt()).toBe(term.buffer.normal.baseY);
+    kept.changed();
+    await saveAllScrollback();
+    expect(files.get("5")).toMatch(/old$/);
+    await write("\r\n");
+  }
+  kept.dispose();
+  term.dispose();
+});
+
+test("the blanks at the end go, styles included, and those of a picture in the middle stay and cost nothing", () => {
+  expect(trimScrollback("a b\x1b[0m \t\r\n\x1b[3B\x1b[1;38;2;255;255;255;48;2;255;255;255m  \n")).toBe("a b");
+  expect(trimScrollback(" \x1b[m\r\n")).toBe("");
+  const picture = Array.from({ length: 20_000 }, (_, at) => `\x1b[48;2;${at % 256};0;0m `).join("");
+  const started = performance.now();
+  expect(trimScrollback(`${picture}x`)).toBe(`${picture}x`);
+  expect(trimScrollback(picture)).toBe("");
+  expect(performance.now() - started).toBeLessThan(500);
 });

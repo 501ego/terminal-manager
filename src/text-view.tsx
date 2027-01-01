@@ -18,8 +18,8 @@ export function saveTextFile(path: string): Promise<boolean> {
  * Editable viewer of the `.txt`/`.log` file at the absolute `path`: shows it as plain text in a textarea, saves it
  * with its original line endings through the Save button, Ctrl+S while `active`, or `saveTextFile`, reports unsaved
  * edits through `onDirtyChange`,
- * scrolls to `jump` when set, reloads the file when it changes on disk while visible and without unsaved edits, opens
- * the file in VS Code, and closes through `onClose`. Hidden panes stay mounted.
+ * scrolls to `jump` when set, reloads the file when it changes on disk while visible, or says so if there are unsaved
+ * edits, opens the file in VS Code, and closes through `onClose`. Hidden panes stay mounted.
  */
 export function TextView({
   path,
@@ -83,14 +83,18 @@ export function TextView({
   }, [dirty]);
 
   // A file rewritten on disk (e.g. by Claude Code) reloads while there are no unsaved edits; edits are never lost.
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
+  const latest = useRef({ dirty, saved });
+  latest.current = { dirty, saved };
   useFileChange(path, visible && loaded, () => {
-    if (dirtyRef.current) return;
     invoke<string>("read_text", { path })
       .then((raw) => {
-        if (dirtyRef.current) return;
         const text = toEol(raw, "\n");
+        // What this pane saved itself.
+        if (text === latest.current.saved) return;
+        if (latest.current.dirty) {
+          setError("This file changed on disk after you began to edit it: saving replaces those changes");
+          return;
+        }
         setEol(detectEol(raw));
         setSaved(text);
         setValue(text);

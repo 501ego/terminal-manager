@@ -40,3 +40,8 @@ test("a new theme has a name of its own", () => {
   expect(first.label).toBe("My Nord");
   expect(newTheme(first, [...THEMES, first]).label).toBe("My Nord 2");
 });
+
+test("every theme saved is there at the next start", () => {
+  const many = Array.from({ length: 150 }, (_, at) => mine("nord", at)).reduce(withSavedTheme, DEFAULT_SETTINGS);
+  expect(parseSettings(JSON.stringify(many))).toEqual(many);
+});

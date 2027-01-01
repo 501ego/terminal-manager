@@ -77,6 +77,10 @@ pub(crate) fn atomic_write(path: &Path, text: &str) -> Result<(), String> {
     let tmp = PathBuf::from(tmp_name);
     let _guard = WRITE_LOCK.lock().map_err(|_| logged("write lock poisoned".to_string()))?;
     let mut file = File::create(&tmp).map_err(|e| failed("creating", &tmp, &e))?;
+    // The one it replaces may be private.
+    if let Ok(old) = fs::metadata(path) {
+        file.set_permissions(old.permissions()).map_err(|e| failed("protecting", &tmp, &e))?;
+    }
     file.write_all(text.as_bytes()).map_err(|e| failed("writing", &tmp, &e))?;
     file.sync_all().map_err(|e| failed("syncing", &tmp, &e))?;
     drop(file);

@@ -15,15 +15,16 @@ use crate::{applog, persist, platform, profiles};
 
 const READ_BUF: usize = 16 * 1024;
 const FLUSH_MIN: usize = 4096;
-const CAP: usize = 65536;
 const IDLE: Duration = Duration::from_millis(5);
 const MAIN_WINDOW: &str = "main";
-/// Goes to the end of the line and deletes it, whatever was typed.
-const CLEAR_LINE: &str = "\x05\x15";
+/// Deletes the line, whatever was typed and wherever its cursor is; the `i` is for the command mode of vi, to type again.
+const CLEAR_LINE: &str = "\x0b\x15i\x15";
 /// Chunks read from a terminal that may wait for the window; past them the terminal is not read, and its program waits.
 const READ_AHEAD: usize = 16;
 /// Most output the window may hold without having drawn it (see `Backlog`).
 const BACKLOG_MAX: usize = 1024 * 1024;
+/// How long what a shell printed before it failed may take to come out of its terminal.
+const LAST_OUTPUT: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 struct Held {
@@ -74,8 +75,9 @@ impl Backlog {
 /// carry escape sequences. The branch keeps printable characters only. The folder must stay a real path, so it loses
 /// only control characters: in the C locale, or after an invalid byte, bash does not see C1 (U+0080-U+009F) as one.
 /// The branch loses its `|` too, so that the last one of the title is always the one before it.
-/// In a git worktree or a submodule `.git` is a file that says where the real one is.
-pub(crate) const BASH_TITLE_HOOK: &str = r#"__tm_x=$?; history -a; [[ -n $__tm_t ]] || { __tm_t=1; __tm_title() { local d=$PWD g= h=; while [ -n "$d" ]; do g=$d/.git; [ -f "$g" ] && { read -r g < "$g"; g=${g#gitdir: }; [[ $g == /* || $g == ?:/* ]] || g=$d/$g; }; [ -f "$g/HEAD" ] && { read -r h < "$g/HEAD"; break; }; d=${d%/*}; done; case $h in 'ref: refs/heads/'*) h=${h#ref: refs/heads/};; *) h=${h:0:7};; esac; __tm_b=${h//[^[:print:]]/}; printf '\033]0;TM|%s|%s\007' "${PWD//[[:cntrl:]]/}" "${__tm_b//|/}"; }; for __tm_c in cd pushd popd; do declare -F $__tm_c >/dev/null || eval "$__tm_c() { builtin $__tm_c \"\$@\" || return; (( BASH_SUBSHELL )) || __tm_title; }"; done; }; __tm_title; printf '\033]133;D;%s\007\033]133;A\007' "$__tm_x""#;
+/// In a git worktree or a submodule `.git` is a file that says where the real one is. One that says another computer is
+/// not followed: on Windows that alone would send it the credentials of the user.
+pub(crate) const BASH_TITLE_HOOK: &str = r#"__tm_x=$?; history -a; [[ -n $__tm_t ]] || { __tm_t=1; __tm_title() { local d=$PWD g= h=; while [ -n "$d" ]; do g=$d/.git; [ -f "$g" ] && { read -r g < "$g"; g=${g#gitdir: }; [[ $g != [/\\][/\\]* ]] || break; [[ $g == /* || $g == ?:/* ]] || g=$d/$g; }; [ -f "$g/HEAD" ] && { read -r h < "$g/HEAD"; break; }; d=${d%/*}; done; case $h in 'ref: refs/heads/'*) h=${h#ref: refs/heads/};; *) h=${h:0:7};; esac; __tm_b=${h//[^[:print:]]/}; printf '\033]0;TM|%s|%s\007' "${PWD//[[:cntrl:]]/}" "${__tm_b//|/}"; }; for __tm_c in cd pushd popd; do declare -F $__tm_c >/dev/null || eval "$__tm_c() { builtin $__tm_c \"\$@\" || return; (( BASH_SUBSHELL )) || __tm_title; }"; done; }; __tm_title; printf '\033]133;D;%s\007\033]133;A\007' "$__tm_x""#;
 pub(crate) const PS1_INPUT_MARK: &str = r"[[ $PS1 == *'133;B'* ]] || PS1+='\[\e]133;B\a\]'";
 /// Variables of the Claude session that started the app, which its shells must not inherit.
 pub(crate) const INHERITED_SESSION_MARKERS: [&str; 10] = [
@@ -101,7 +103,7 @@ struct Session {
     /// Input queue of the session's writer thread, so a shell that stops reading never blocks a command.
     input: Sender<Vec<u8>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
-    /// Set when the tab is closed, by the user or because its shell ended with 0 (see `read_loop`).
+    /// Set when nothing more is to be shown: the user closed the tab, or its shell ended (see `read_loop`).
     closed: Arc<AtomicBool>,
     backlog: Arc<Backlog>,
     /// The shell profile it runs.
@@ -150,15 +152,14 @@ fn missing(id: u32) -> String {
 
 fn take_ready(buf: &mut Vec<u8>, idle: bool) -> Option<Vec<u8>> {
     if buf.len() >= FLUSH_MIN || (idle && !buf.is_empty()) {
-        let n = buf.len().min(CAP);
-        Some(buf.drain(..n).collect())
+        Some(std::mem::take(buf))
     } else {
         None
     }
 }
 
-/// Sends what the terminal prints to `tx` until the terminal ends. Once the tab is `closed`, it only drains it: on Linux
-/// a program the user detached lives on, and its output has nowhere to be shown.
+/// Sends what the terminal prints to `tx` until the terminal ends. Once it is `closed`, it only drains it: on Linux a
+/// program that the shell left behind lives on, and its output has nowhere to be shown.
 fn read_loop(mut reader: impl Read, tx: SyncSender<Vec<u8>>, closed: &AtomicBool) {
     let mut chunk = vec![0u8; READ_BUF];
     loop {
@@ -194,7 +195,7 @@ fn flush_loop(rx: Receiver<Vec<u8>>, on_output: Channel<InvokeResponseBody>, bac
             Err(RecvTimeoutError::Timeout) => (true, true),
             Err(RecvTimeoutError::Disconnected) => (true, false),
         };
-        while let Some(chunk) = take_ready(&mut buf, idle) {
+        if let Some(chunk) = take_ready(&mut buf, idle) {
             backlog.add(chunk.len());
             let started = Instant::now();
             let sent = on_output.send(InvokeResponseBody::Raw(chunk));
@@ -229,24 +230,20 @@ fn wait_loop(mut child: Box<dyn Child + Send + Sync>, id: u32, app: AppHandle, o
     };
     // The interface closes the tab of a shell that ended with 0, and keeps the others open to show the error.
     let closes_tab = status.exit_code() == 0;
-    let removed = app
-        .state::<Sessions>()
-        .lock()
-        .map(|mut map| {
-            map.remove(&id)
-                .map(|session| {
-                    session.closed.store(closes_tab, Ordering::Relaxed);
-                    session.backlog.end();
-                })
-                .is_some()
-        })
-        .unwrap_or(false);
-    if !removed {
+    let Some(session) = app.state::<Sessions>().lock().ok().and_then(|mut map| map.remove(&id)) else {
         return;
-    }
+    };
+    let closed = Arc::clone(&session.closed);
+    closed.store(closes_tab, Ordering::Relaxed);
+    session.backlog.end();
+    drop(session);
     applog::write("INFO", "pty", &format!("pty exit session={id} code={}", status.exit_code()));
     if let Err(e) = on_exit.send(status.exit_code()) {
         applog::report("WARN", "pty", &format!("pty exit channel send failed: {e}"));
+    }
+    if !closes_tab {
+        thread::sleep(LAST_OUTPUT);
+        closed.store(true, Ordering::Relaxed);
     }
 }
 
@@ -534,8 +531,9 @@ pub fn pty_spawn(
     Ok(id)
 }
 
-/// Writes keyboard input to the PTY of session `id`, noting it (without its text) in the diagnostic log.
-#[tauri::command(async)]
+/// Writes keyboard input to the PTY of session `id`, noting it (without its text) in the diagnostic log. Not `async`, as
+/// it only queues it: with every worker waiting for a slow disk no tab would take a key.
+#[tauri::command]
 pub fn pty_write(app: AppHandle, id: u32, data: String, sessions: State<'_, Sessions>) -> Result<(), String> {
     log_input(&app, id, data.as_bytes());
     write_session(&sessions, id, data.as_bytes())
@@ -673,7 +671,7 @@ pub(crate) fn end_shells(sessions: &Sessions) {
 mod tests {
     use super::{
         debug_log_on, describe_input, follow_debug_setting, is_mouse_noise, newest_half, read_loop, take_ready, Backlog,
-        BACKLOG_MAX, CAP, FLUSH_MIN, INPUT_DIAG_ON,
+        BACKLOG_MAX, FLUSH_MIN, INPUT_DIAG_ON,
     };
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{mpsc, Arc};
@@ -822,19 +820,6 @@ mod tests {
 
         assert!(actual.is_none());
     }
-
-    #[test]
-    fn splits_backlog_at_cap_and_keeps_order() {
-        let mut input_buf: Vec<u8> = (0..(CAP + 10)).map(|i| (i % 251) as u8).collect();
-        let expected_tail: Vec<u8> = input_buf[CAP..].to_vec();
-
-        let actual_first = take_ready(&mut input_buf, false);
-        let actual_rest = take_ready(&mut input_buf, true);
-
-        assert_eq!(actual_first.map(|chunk| chunk.len()), Some(CAP));
-        assert_eq!(actual_rest, Some(expected_tail));
-        assert!(input_buf.is_empty());
-    }
 }
 
 #[cfg(test)]
@@ -929,6 +914,21 @@ mod profile_tests {
         let actual = String::from_utf8_lossy(&output.stdout);
 
         assert!(actual.contains("/near/src|nearx\x07") && actual.contains("/far|farx\x07"), "{actual:?}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn bash_title_hook_does_not_follow_a_repository_to_another_computer() {
+        let root = std::env::temp_dir().join(format!("tm-far-git-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("real")).unwrap();
+        std::fs::write(root.join("real").join("HEAD"), "ref: refs/heads/followed\n").unwrap();
+        // On Linux `//x` is `/x`, so a branch here means that the path was read.
+        std::fs::write(root.join(".git"), format!("gitdir: /{}\n", root.join("real").display())).unwrap();
+        let script = r#"cd "$TM_DIR"; eval "$TM_HOOK""#;
+        let output = Command::new(BASH).args(["-c", script]).env("TM_DIR", &root).env("TM_HOOK", BASH_TITLE_HOOK).output().unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
+
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("followed"));
     }
 
     /// What a bash prints that runs `script` with the prompt of `options` in `$TM_PROMPT`.

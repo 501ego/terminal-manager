@@ -85,7 +85,9 @@ fn repository(cwd: &str) -> Option<PathBuf> {
 /// file that changed; those of the user, such as Git LFS, stay. `None` when that cannot be done: git is older than 2.26,
 /// or a name does not fit in an option.
 fn without_own_filters(root: &Path) -> Option<Vec<String>> {
-    let config = String::from_utf8(git(root, &["config", "--list", "--show-scope", "-z"])?).ok()?;
+    let config = git(root, &["config", "--list", "--show-scope", "-z"])?;
+    // The values can be in any encoding.
+    let config = String::from_utf8_lossy(&config);
     let mut fields = config.split_terminator('\0');
     let mut options = Vec::new();
     while let (Some(scope), Some(entry)) = (fields.next(), fields.next()) {
@@ -96,7 +98,7 @@ fn without_own_filters(root: &Path) -> Option<Vec<String>> {
         if matches!(scope, "system" | "global" | "command") {
             continue;
         }
-        if name.contains('=') {
+        if name.contains(['=', char::REPLACEMENT_CHARACTER]) {
             return None;
         }
         for setting in ["clean=", "process=", "required=false"] {
@@ -285,6 +287,25 @@ mod tests {
             [NewFile { path: "bin".into(), text: None }, NewFile { path: "new ñ.txt".into(), text: Some("hi\n".into()) }]
         );
     }
+
+    #[test]
+    fn a_config_in_another_encoding_hides_no_change() {
+        let root = committed("latin", &[("a.txt", "one\n")]);
+        let config = root.join(".git/config");
+        let mut text = fs::read(&config).unwrap();
+        text.extend(b"[user]\n\tname = Mu\xf1oz\n");
+        fs::write(&config, &text).unwrap();
+        fs::write(root.join("a.txt"), "two\n").unwrap();
+        let changes = git_changes(root.to_string_lossy().into_owned());
+        text.extend(b"[filter \"\xf1\"]\n\tclean = touch ran\n");
+        fs::write(&config, &text).unwrap();
+        let odd = git_changes(root.to_string_lossy().into_owned());
+
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(changes, Some(Changes { files: 1, added: 1, removed: 1 }));
+        assert_eq!(odd, None);
+    }
+
     #[test]
     fn a_repository_runs_nothing_when_the_app_asks_for_its_changes() {
         let root = committed("hostile", &[("a.txt", "one\n"), ("b.txt", "same\n"), (".gitattributes", "a.txt filter=x.y\n")]);

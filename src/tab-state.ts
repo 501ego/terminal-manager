@@ -246,7 +246,9 @@ const MAX_CLAUDE_TITLE = 120;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SAVED_ID_PATTERN = /^\d+$/;
 const MAX_LAYOUT_DEPTH = 16;
-const TRAILING_BLANK_PATTERN = /(?:\r?\n|[ \t]|\x1b\[[\d;]*[ABCDm])+$/;
+const TRAILING_BLANK_PATTERN = /(?:\r?\n|[ \t]|\x1b\[[\d;]*[ABCDm])$/;
+/** More than the longest style xterm writes. */
+const TRAILING_BLANK_MAX = 128;
 
 function updateTab(state: State, id: string, patch: Partial<Tab>): State {
   return { ...state, tabs: state.tabs.map((tab) => (tab.id === id ? { ...tab, ...patch } : tab)) };
@@ -361,7 +363,7 @@ function undock(state: State, id: string): State {
     layout === null || layout.kind === "pane"
       ? { ...state, groups: state.groups.filter((candidate) => candidate !== group) }
       : replaceGroup(state, group, { ...group, layout: balance(layout), maximized: group.maximized === id ? null : group.maximized });
-  return state.activeId === id && layout !== null ? { ...base, activeId: leaves(layout)[0] } : base;
+  return state.activeId === id && layout !== null ? activateTab(base, leaves(layout)[0]) : base;
 }
 
 function dockTab(state: State, id: string, targetId: string, side: "left" | "right" | "top" | "bottom"): State {
@@ -397,13 +399,17 @@ function toggleMaximize(state: State, id: string): State {
   return activateTab(next, id);
 }
 
+/** Whether two absolute paths are of the same file; only Windows takes capitals and small letters as the same. */
+function sameFile(a: string, b: string): boolean {
+  return a === b || (!a.startsWith("/") && a.toLowerCase() === b.toLowerCase());
+}
+
 function openDoc(state: State, sourceId: string, path: string, line?: number): State {
   const index = state.tabs.findIndex((tab) => tab.id === sourceId);
   if (index < 0) {
     return state;
   }
-  const target = path.toLowerCase();
-  const shown = state.tabs.find((tab) => tab.doc?.toLowerCase() === target);
+  const shown = state.tabs.find((tab) => tab.doc !== undefined && sameFile(tab.doc, path));
   if (shown !== undefined) {
     return activateTab(line === undefined ? state : updateTab(state, shown.id, { docJump: { line } }), shown.id);
   }
@@ -723,7 +729,8 @@ function closeTab(current: State, id: string): State {
     return { ...state, tabs, renamingId };
   }
   const next = index < tabs.length ? tabs[index] : tabs.at(index - 1);
-  return { ...state, tabs, renamingId, activeId: next?.id ?? null };
+  const closed = { ...state, tabs, renamingId, activeId: null };
+  return next === undefined ? closed : activateTab(closed, next.id);
 }
 
 function reopenTab(state: State): State {
@@ -810,13 +817,19 @@ export function dynamicTitle(raw: string): string | null {
  * so each restore does not stack another screen of blank lines.
  */
 export function trimScrollback(text: string): string {
-  return text.replace(TRAILING_BLANK_PATTERN, "");
+  let end = text.length;
+  // One at a time from the end: a pattern for all of them at once tries again from each blank of a picture made of them.
+  for (;;) {
+    const blank = TRAILING_BLANK_PATTERN.exec(text.slice(Math.max(0, end - TRAILING_BLANK_MAX), end));
+    if (blank === null) return text.slice(0, end);
+    end -= blank[0].length;
+  }
 }
 
 /** Formats a duration: `350ms`, `4.2s`, `1m 40s` or `2h 5m`. */
 export function formatDuration(ms: number): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
-  if (ms < 60_000) return `${(ms / 1000).toFixed(1)}s`;
+  if (ms < 59_950) return `${(ms / 1000).toFixed(1)}s`;
   const seconds = Math.round(ms / 1000);
   const minutes = Math.floor(seconds / 60);
   return minutes < 60 ? `${minutes}m ${seconds % 60}s` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`;

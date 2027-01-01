@@ -44,6 +44,8 @@ import { themeOf } from "./custom-themes";
 
 /** How much drawn output is reported at a time to the backend, which stops reading a terminal the window cannot keep up with. */
 const ACK_BYTES = 128 * 1024;
+/** Most output kept to be drawn later while the window is hidden, where the browser lets a page do little. */
+const HIDDEN_BYTES = 32 * 1024 * 1024;
 /** How long a short notice stays on screen. */
 export const NOTICE_MS = 3000;
 /** How long the size of a pane stays shown after its last change. */
@@ -465,6 +467,8 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
         }
         if (data === "B") {
           if (markedShell && sessionRef.current !== null) {
+            // Ctrl+L took the line the prompt was on, and printed it alone on the screen.
+            if (pendingStart === null && blocks.lastPrompt() === null) blocks.onPrompt(true);
             suggest.begin();
             prompts += 1;
           }
@@ -600,13 +604,15 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
     // Tauri delivers a message as `number[]` instead of an ArrayBuffer once its IPC fell back to postMessage. A throw
     // here would stop the Channel from delivering any later message to this tab, so it is caught and logged once.
     let outputFailureLogged = false;
-    let drawn = 0;
+    let undrawn = 0;
+    let taken = 0;
+    // Tells the backend what it may replace with more output: what was drawn or, while hidden, what came.
     const ack = (bytes: number): void => {
-      drawn += bytes;
+      taken += bytes;
       const id = sessionRef.current;
-      if (drawn < ACK_BYTES || id === null) return;
-      invoke("pty_ack", { id, bytes: drawn }).catch(logFailure("pty_ack"));
-      drawn = 0;
+      if (taken < ACK_BYTES || id === null) return;
+      invoke("pty_ack", { id, bytes: taken }).catch(logFailure("pty_ack"));
+      taken = 0;
     };
     const onOutput = new Channel<ArrayBuffer | number[]>((payload) => {
       if (disposed) return;
@@ -614,7 +620,14 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
         const bytes = new Uint8Array(payload);
         scrollback.changed();
         noteOutput(tab);
-        term.write(bytes, () => ack(bytes.length));
+        undrawn += bytes.length;
+        // A program must not wait for a window that nobody sees: there xterm draws for some milliseconds each second.
+        const early = document.hidden && undrawn < HIDDEN_BYTES;
+        if (early) ack(bytes.length);
+        term.write(bytes, () => {
+          undrawn -= bytes.length;
+          if (!early) ack(bytes.length);
+        });
         if (!latest.current.visible && !activityRef.current && hasPrintableOutput(outputDecoder.decode(bytes))) {
           activityRef.current = true;
           latest.current.onActivity();
@@ -663,6 +676,8 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
         }
         debugLog("pty", `tab=${tab} spawned session=${id} cols=${term.cols} rows=${term.rows}`);
         sessionRef.current = id;
+        // What was drawn before there was a session to tell.
+        ack(0);
         spawnedAt = performance.now();
         setSessionId(id);
         input.id = id;
@@ -731,17 +746,17 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
     term.options.cursorBlink = settings.cursorBlink;
     term.options.scrollback = settings.scrollback;
     term.options.minimumContrastRatio = settings.minContrast;
-    term.options.theme = theme.terminal;
     if (container.clientWidth > 0 && container.clientHeight > 0) {
       fitRef.current?.fit();
     }
-  }, [settings.fontFamily, settings.fontSize, settings.cursorStyle, settings.cursorBlink, settings.scrollback, settings.minContrast, theme]);
+  }, [settings.fontFamily, settings.fontSize, settings.cursorStyle, settings.cursorBlink, settings.scrollback, settings.minContrast]);
 
+  // A hidden terminal takes its colors when it is shown: while a theme is made they change many times a second.
   useEffect(() => {
     const term = termRef.current;
-    if (term === null) return;
+    if (term === null || !visible) return;
     term.options.theme = findOpen ? { ...theme.terminal, selectionBackground: activeMatchBackground(findColors) } : theme.terminal;
-  }, [findOpen, findColors, theme]);
+  }, [findOpen, findColors, theme, visible]);
 
   useEffect(() => {
     const container = containerRef.current;

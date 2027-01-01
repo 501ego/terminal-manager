@@ -14,10 +14,14 @@ export function dimColor(color: string, back: string, least: number): string {
   return dimmed.find((shown) => contrast(shown, back) >= least) ?? readable(color, back, least);
 }
 
-/** The styles of the dim texts of every terminal made of text. They count more than those xterm writes for them. */
+/**
+ * The styles of the dim texts of every terminal made of text. They count more than those xterm writes for them, so they
+ * leave out a text on a background of its own, as an inverse one, and the colors that are of no theme.
+ */
 export function dimStyles({ terminal }: Theme, least: number): string {
-  const rule = (selector: string, color: string): string => `.xterm-rows ${selector}.xterm-dim.xterm-dim.xterm-dim{color:${dimColor(color, terminal.background, least)}}`;
-  return [rule("", terminal.foreground), ...ANSI.map((name, at) => rule(`.xterm-fg-${at}`, terminal[name]))].join("\n");
+  const rule = (selector: string, color: string): string =>
+    `.xterm-rows .xterm-dim.xterm-dim.xterm-dim${selector}:not([class*="xterm-bg-"]){color:${dimColor(color, terminal.background, least)}}`;
+  return [rule(':not([class*="xterm-fg-"])', terminal.foreground), ...ANSI.map((name, at) => rule(`.xterm-fg-${at}`, terminal[name]))].join("\n");
 }
 
 // How xterm packs a color and its flags in a number.

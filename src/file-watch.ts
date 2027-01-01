@@ -19,7 +19,11 @@ export function useFileChange(path: string, enabled: boolean, onChange: () => vo
   useEffect(() => {
     if (!enabled) return;
     let current = true;
+    let waiting = false;
     const check = (): void => {
+      // A file of a network that does not answer would otherwise take one more thread of the backend every second.
+      if (waiting) return;
+      waiting = true;
       invoke<string | null>("file_stamp", { path })
         .then((stamp) => {
           if (!current || stamp === null) return;
@@ -27,7 +31,10 @@ export function useFileChange(path: string, enabled: boolean, onChange: () => vo
           stampRef.current = stamp;
           if (previous !== null && previous !== stamp) onChangeRef.current();
         })
-        .catch(() => undefined);
+        .catch(() => undefined)
+        .finally(() => {
+          waiting = false;
+        });
     };
     check();
     const timer = window.setInterval(check, POLL_MS);
