@@ -1,11 +1,11 @@
-// tm-hook-version: 7
+// tm-hook-version: 8
 // Claude Code hook installed by Terminal Manager. Runs for SessionStart, UserPromptSubmit, Stop, StopFailure,
-// Interrupt, SessionEnd and Notification. Outside a Terminal Manager tab (no TM_TAB in the environment) it exits at
-// once; inside one it drops a small JSON file per event in the folder the tab names in TM_EVENTS (the
-// data dir of the app instance that owns the tab, so the installed app and the `.dev` test build
-// never receive each other's events), else in ./claude-events next to this file. On SessionStart it also
-// prints where the tab tool (`tm.mjs`) is: Claude Code adds that output to the session's context. It never
-// blocks Claude: any error is swallowed and the exit code is always 0.
+// Interrupt, SessionEnd and Notification. It exits at once outside a Terminal Manager tab: with no TM_TAB in the
+// environment, or in a VS Code that was started from a tab and passes the environment of that tab on. Inside one it
+// drops a small JSON file per event in the folder the tab names in TM_EVENTS (the data dir of the app instance that
+// owns the tab, so the installed app and the `.dev` test build never receive each other's events), else in
+// ./claude-events next to this file. On SessionStart it also prints where the tab tool (`tm.mjs`) is: Claude Code adds
+// that output to the session's context. It never blocks Claude: any error is swallowed and the exit code is always 0.
 // The first line carries the version; an app only replaces this file with a newer one.
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -22,10 +22,12 @@ const KINDS = {
   Notification: "notify",
 };
 // Notifications that mean Claude waits for the user; idle reminders are left out on purpose.
-const WAITING = new Set(["permission_prompt", "elicitation_dialog", "agent_needs_input"]);
+const WAITING = new Set(["permission_prompt", "elicitation_dialog", "elicitation_url_dialog", "agent_needs_input"]);
 
 // Background tasks that only run on their own: Claude's work is over while they do, unlike with a subagent.
 const PROCESSES = new Set(["shell", "monitor"]);
+
+const IN_VSCODE = process.env.TERM_PROGRAM === "vscode" || process.env.CLAUDE_CODE_ENTRYPOINT === "claude-vscode";
 
 function eventsDir() {
   const named = process.env.TM_EVENTS;
@@ -45,7 +47,7 @@ function announceTool(tab, events) {
 
 async function main() {
   const tab = process.env.TM_TAB;
-  if (!tab || !/^\d+$/.test(tab)) return;
+  if (!tab || !/^\d+$/.test(tab) || IN_VSCODE) return;
   let raw = "";
   for await (const chunk of process.stdin) raw += chunk;
   const input = JSON.parse(raw);

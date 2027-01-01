@@ -221,7 +221,7 @@ export function SettingsDialog({
           {settings.promptChips && <ChipsShown value={settings.chips} onChange={set("chips")} />}
           <Switch
             label="Start the Python environment of the folder"
-            help="A .venv, venv or env made on this computer, in the tabs you open from now on"
+            help="A .venv, venv or env that you have started by hand once, in the tabs you open from now on"
             checked={settings.autoVenv}
             onChange={set("autoVenv")}
           />

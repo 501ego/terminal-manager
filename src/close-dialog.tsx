@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { useId, type KeyboardEvent } from "react";
 import { keepFocus, useFocusBack } from "./focus-back";
 
 /**
@@ -21,6 +21,7 @@ export function CloseDialog({
   saveLabel?: string;
   onSave?: () => void;
 }>) {
+  const question = useId();
   useFocusBack();
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     event.stopPropagation();
@@ -31,8 +32,8 @@ export function CloseDialog({
 
   return (
     <div className="close-dialog" onMouseDown={keepFocus}>
-      <div className="close-dialog-panel" role="dialog" aria-modal="true" onKeyDown={onKeyDown}>
-        <p>{message}</p>
+      <div className="close-dialog-panel" role="dialog" aria-modal="true" aria-labelledby={question} onKeyDown={onKeyDown}>
+        <p id={question}>{message}</p>
         <div>
           <button type="button" autoFocus onClick={onCancel}>
             Cancel

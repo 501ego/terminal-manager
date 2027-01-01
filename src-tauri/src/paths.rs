@@ -52,17 +52,15 @@ fn find_on_path(exe: &str, path_var: Option<&OsStr>) -> Option<PathBuf> {
 /// Resolves a path seen in terminal output, relative to the terminal `cwd`, to an existing file's
 /// absolute path; `None` when the path is invalid or no such file exists.
 #[tauri::command(async)]
-pub fn resolve_path(path: String, cwd: Option<String>) -> Result<Option<String>, String> {
-    let Some(abs) = normalize(&path, cwd.as_deref()) else {
-        return Ok(None);
-    };
+pub fn resolve_path(path: String, cwd: Option<String>) -> Option<String> {
+    let abs = normalize(&path, cwd.as_deref())?;
     match fs::metadata(&abs) {
-        Ok(meta) if meta.is_file() => Ok(Some(abs.to_string_lossy().into_owned())),
-        Ok(_) => Ok(None),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Ok(meta) if meta.is_file() => Some(abs.to_string_lossy().into_owned()),
+        Ok(_) => None,
+        Err(e) if e.kind() == ErrorKind::NotFound => None,
         Err(e) => {
             applog::report("ERROR", "paths", &format!("reading {} failed: {e}", abs.display()));
-            Ok(None)
+            None
         }
     }
 }
@@ -403,8 +401,8 @@ pub(crate) fn command_names(dirs: &[(PathBuf, bool)]) -> Vec<String> {
 /// Returns the command names offered as suggestions (see `command_names`) for the folders of
 /// `platform::command_dirs`; computed once per app run.
 #[tauri::command(async)]
-pub fn path_commands() -> Result<Vec<String>, String> {
-    Ok(PATH_COMMANDS.get_or_init(|| command_names(&platform::command_dirs())).clone())
+pub fn path_commands() -> Vec<String> {
+    PATH_COMMANDS.get_or_init(|| command_names(&platform::command_dirs())).clone()
 }
 
 #[cfg(test)]

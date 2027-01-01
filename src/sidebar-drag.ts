@@ -20,7 +20,7 @@ export interface PaneDrop {
 }
 
 /** A drag in progress: the tab with the place it would land in, or the section with its new position. */
-export type SidebarDrag =
+type SidebarDrag =
   | { kind: "tab"; id: string; slot: TabSlot | null }
   /** `anchor` and `height`: where the collapsed list starts and the room it keeps, so nothing jumps under the pointer. */
   | { kind: "section"; id: string; index: number; anchor: number; height: number };

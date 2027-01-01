@@ -48,6 +48,12 @@ const ACK_BYTES = 128 * 1024;
 const HIDDEN_BYTES = 32 * 1024 * 1024;
 /** How long a short notice stays on screen. */
 export const NOTICE_MS = 3000;
+/** A notice that asks for a change in a file stays longer. */
+const LOST_PROMPT_MS = 15_000;
+const LOST_PROMPT =
+  'One of your bash files replaces PROMPT_COMMAND, so the app cannot know the folder nor the commands of its tabs. Add to it instead: PROMPT_COMMAND="${PROMPT_COMMAND:+$PROMPT_COMMAND;} your command"';
+/** Whether the user was told, which is done once. */
+let lostPromptTold = false;
 /** How long the size of a pane stays shown after its last change. */
 const SIZE_MS = 700;
 const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker";
@@ -192,13 +198,13 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
   }, [size]);
   const noticeTimer = useRef<number | null>(null);
   // Uses only the stable setter and ref, so the copy captured by the mount effect stays valid.
-  const showNotice = (text: string): void => {
+  const showNotice = (text: string, ms = NOTICE_MS): void => {
     if (noticeTimer.current !== null) window.clearTimeout(noticeTimer.current);
     setNotice(text);
     noticeTimer.current = window.setTimeout(() => {
       noticeTimer.current = null;
       setNotice(null);
-    }, NOTICE_MS);
+    }, ms);
   };
   useEffect(
     () => () => {
@@ -299,6 +305,8 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
     let lineSent = 0;
     let lineCountable = true;
     let prompts = 0;
+    /** Whether the shell ever told of a prompt: without that it would not tell of the end of a command either. */
+    let prompted = false;
     let spawnedAt: number | null = null;
     let lastKeyAt = 0;
     const restartCount = (): void => {
@@ -450,6 +458,13 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
           );
         }
         if (data === "C") {
+          if (!prompted) {
+            if (lostPromptTold) return true;
+            lostPromptTold = true;
+            void logLine("WARN", "shell", `tab=${tab} ${LOST_PROMPT}`);
+            showNotice(LOST_PROMPT, LOST_PROMPT_MS);
+            return true;
+          }
           removeChips();
           if (sessionRef.current !== null) {
             pendingStart = performance.now();
@@ -459,6 +474,7 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
           return true;
         }
         if (data === "A") {
+          prompted = true;
           blocks.onPrompt();
           // A program that was cut short leaves its bar behind.
           setProgress(null);
@@ -652,6 +668,7 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
     const input: { id: number | null; pending: string[] } = { id: null, pending: [] };
     (restored ? replayScrollback(term, tab, () => disposed) : Promise.resolve())
       .then(() => {
+        if (disposed) return null;
         listeners.push(
           term.onData((data) => {
             if (input.id === null) input.pending.push(data);
@@ -670,6 +687,7 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
         });
       })
       .then((id) => {
+        if (id === null) return;
         if (disposed) {
           killSession(id);
           return;

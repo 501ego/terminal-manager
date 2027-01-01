@@ -23,7 +23,7 @@ const MAX_LONG_TASKS = 50;
 type MemoryInfo = { usedJSHeapSize: number; totalJSHeapSize: number };
 
 /** A main-thread task of 50 ms or more, as the Long Tasks API reports it (`performance.now()` clock). */
-export interface LongTask {
+interface LongTask {
   start: number;
   duration: number;
 }
@@ -32,7 +32,7 @@ export interface LongTask {
  * The longest of `tasks` overlapping `[from, to]`, in whole ms; 0 when none does. A stall with no long task in it
  * was not JavaScript work: the renderer was frozen or starved from outside.
  */
-export function longestTaskIn(tasks: readonly LongTask[], from: number, to: number): number {
+function longestTaskIn(tasks: readonly LongTask[], from: number, to: number): number {
   let longest = 0;
   for (const task of tasks) {
     if (task.start <= to && task.start + task.duration >= from) longest = Math.max(longest, task.duration);
@@ -59,7 +59,7 @@ function watchLongTasks(): { take: () => LongTask[] } | null {
 }
 
 /** One script that ran inside a long animation frame (Long Animation Frames API), reduced to what names its code. */
-export interface FrameScript {
+interface FrameScript {
   invoker: string;
   fn: string;
   src: string;
@@ -68,7 +68,7 @@ export interface FrameScript {
 }
 
 /** An animation frame of 50 ms or more with the scripts that ran in it (`performance.now()` clock). */
-export interface LongFrame {
+interface LongFrame {
   start: number;
   duration: number;
   scripts: FrameScript[];
@@ -79,7 +79,7 @@ export interface LongFrame {
  * function name and its bundle file with the character position, for lookup in the same release's `dist` bundle.
  * `none` when no frame overlapping the window recorded a script.
  */
-export function culpritIn(frames: readonly LongFrame[], from: number, to: number): string {
+function culpritIn(frames: readonly LongFrame[], from: number, to: number): string {
   let top: FrameScript | undefined;
   for (const frame of frames) {
     if (frame.start > to || frame.start + frame.duration < from) continue;
@@ -142,7 +142,7 @@ function heapInfo(): string {
  * still gets every call. Libraries report swallowed failures there: Tauri's channel delivers a large message through a
  * fetch ending in `.catch(console.error)`, and a message lost that way stalls a tab's output for good.
  */
-export function forwardConsoleErrors(log: (message: string) => void, now: () => number = Date.now): void {
+function forwardConsoleErrors(log: (message: string) => void, now: () => number = Date.now): void {
   const original = console.error.bind(console);
   let windowStart = now();
   let forwarded = 0;

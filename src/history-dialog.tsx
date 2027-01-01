@@ -6,6 +6,7 @@ import { ago, filterSessions, type ClaudeSession, type HistoryChip, type History
 import { abbreviateHome } from "./home-path";
 import { PaletteFooter } from "./command-palette";
 import { Icon } from "./icons";
+import { useListBox } from "./list-box";
 import { logFailure } from "./app-log";
 
 const MAX_ROWS = 50;
@@ -72,6 +73,7 @@ export function HistoryDialog({
   const matches = filterSessions(sessions ?? [], query, scope === "tab" ? "folder" : chip, folder, now);
   const rows = matches.slice(0, MAX_ROWS);
   const current = Math.min(selected, rows.length - 1);
+  const listBox = useListBox(current);
   const selectedRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -127,6 +129,7 @@ export function HistoryDialog({
     >
       <div className="palette-panel" role="dialog" aria-modal="true" aria-label="Session history">
         <input
+          {...listBox.field}
           className="palette-input"
           autoFocus
           placeholder="Search Claude sessions"
@@ -161,11 +164,12 @@ export function HistoryDialog({
             ))}
           </div>
         )}
-        <div className="palette-list">
+        <div {...listBox.list} className="palette-list">
           {sessions === null && <div className="palette-empty">Loading sessions...</div>}
           {rows.map((session, position) => (
             <button
               key={session.id}
+              {...listBox.row(position)}
               ref={position === current ? selectedRef : undefined}
               type="button"
               className={position === current ? "palette-item selected" : "palette-item"}

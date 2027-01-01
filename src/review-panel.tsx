@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { copyText } from "./clipboard";
 import { useGitDiff } from "./git-changes";
@@ -92,6 +92,10 @@ export function ReviewPanel({
 }>) {
   const diff = useGitDiff(branch === null ? null : cwd, moment);
   const files = useMemo(() => (diff === null ? [] : [...parsePatch(diff.patch), ...diff.newFiles.map(addedFile)]), [diff]);
+  // Always the same function, so that the cards, which can hold thousands of lines, are not drawn again with the app.
+  const latestAttach = useRef(onAttach);
+  latestAttach.current = onAttach;
+  const attach = useCallback((path: string): void => latestAttach.current(path), []);
   const sum = (field: "added" | "removed"): number => files.reduce((total, file) => total + file[field], 0);
   const empty =
     branch === null
@@ -131,7 +135,7 @@ export function ReviewPanel({
       ) : (
         <div className="review-files">
           {files.map((file) => (
-            <FileCard key={file.path} file={file} root={diff?.root ?? ""} onAttach={onAttach} />
+            <FileCard key={file.path} file={file} root={diff?.root ?? ""} onAttach={attach} />
           ))}
           {diff?.truncated === true && <p className="review-more">There are more files: the changes are too long to show them all.</p>}
         </div>

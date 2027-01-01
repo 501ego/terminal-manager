@@ -1,5 +1,5 @@
 /** Tells, from what a shell prints, when its prompt is back; each call reports one print and returns whether it is. */
-export interface PromptWatcher {
+interface PromptWatcher {
   /** The app's window title (see `titleCwd`). */
   onTitle: () => boolean;
   /** The OSC 133 mark of a prompt (`133;A`). */

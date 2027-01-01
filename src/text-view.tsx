@@ -53,6 +53,8 @@ export function TextView({
   const [eol, setEol] = useState<Eol>("\n");
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Whether the file changed on disk under unsaved edits. */
+  const [conflict, setConflict] = useState(false);
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const dirty = value !== saved;
 
@@ -85,22 +87,25 @@ export function TextView({
   // A file rewritten on disk (e.g. by Claude Code) reloads while there are no unsaved edits; edits are never lost.
   const latest = useRef({ dirty, saved });
   latest.current = { dirty, saved };
-  useFileChange(path, visible && loaded, () => {
+  const reload = (): void => {
     invoke<string>("read_text", { path })
       .then((raw) => {
         const text = toEol(raw, "\n");
-        // What this pane saved itself.
-        if (text === latest.current.saved) return;
-        if (latest.current.dirty) {
-          setError("This file changed on disk after you began to edit it: saving replaces those changes");
-          return;
-        }
+        // The same text is what this pane saved itself.
+        const changed = text !== latest.current.saved;
+        setConflict(changed && latest.current.dirty);
+        if (!changed || latest.current.dirty) return;
         setEol(detectEol(raw));
         setSaved(text);
         setValue(text);
       })
       .catch(logFailure("read_text"));
-  });
+  };
+  useFileChange(path, visible && loaded, reload);
+  // The edits were undone: there is nothing to keep any more.
+  useEffect(() => {
+    if (conflict && !dirty) reload();
+  }, [conflict, dirty]);
 
   useEffect(() => {
     const area = areaRef.current;
@@ -117,6 +122,7 @@ export function TextView({
     return invoke("write_text", { path, text: toEol(sent, eol) })
       .then(() => {
         setSaved(sent);
+        setConflict(false);
         setError(null);
         return true;
       })
@@ -219,6 +225,7 @@ export function TextView({
         </button>
       </div>
       {error !== null && <div className="pane-error">{error}</div>}
+      {conflict && <div className="pane-error">This file changed on disk after you began to edit it: saving replaces those changes</div>}
       {loaded && (
         <textarea
           ref={areaRef}

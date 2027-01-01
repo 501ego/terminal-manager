@@ -4,7 +4,7 @@ export interface NewFile {
   text: string | null;
 }
 
-export interface PatchLine {
+interface PatchLine {
   kind: " " | "+" | "-";
   /** Its number in the file as it is now; in the old one for a removed line. */
   number: number;

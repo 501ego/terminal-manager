@@ -82,7 +82,7 @@ export function findPathLinks(text: string, linux = false): PathLink[] {
 }
 
 /** An http(s) URL found in one row of terminal text: columns `[start, end)`. */
-export interface UrlLink {
+interface UrlLink {
   start: number;
   end: number;
   url: string;

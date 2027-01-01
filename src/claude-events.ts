@@ -25,7 +25,7 @@ interface ClaudeHookEvent {
 }
 
 /** What the events of Claude act on. The functions are those of the first render, so they must read the state of now. */
-export interface ClaudeEventsTarget {
+interface ClaudeEventsTarget {
   tabs: () => readonly Tab[];
   dispatch: Dispatch<Action>;
   /** When a key that answers a prompt of Claude was last typed in each tab. */
@@ -96,6 +96,8 @@ export function useClaudeEvents({ tabs, dispatch, answeredAt, notify, prune }: C
       for (const id of settledTabs(stopped, CLAUDE_QUIET_MS)) {
         debugLog("claude", `settled tab=${id} quiet_ms=${Math.round(quietFor(id))} focused=${document.hasFocus()}`);
         stopped.delete(id);
+        // Its tab may be closed by now.
+        if (!tabs().some((tab) => tab.id === id)) continue;
         dispatch({ type: "claudeSettled", id });
         flashTaskbar();
         const ms = took.get(id) ?? 0;

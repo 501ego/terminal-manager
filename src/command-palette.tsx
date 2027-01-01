@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { logFailure } from "./app-log";
 import { Icon, Keys, type IconName } from "./icons";
+import { useListBox } from "./list-box";
 import type { Theme } from "./themes";
 
 const MAX_ROWS = 50;
@@ -148,6 +149,7 @@ export function CommandPalette({
     selectedRef.current?.scrollIntoView({ block: "nearest" });
   }, [current, query]);
 
+  const listBox = useListBox(current);
   const theme = rows.at(current)?.theme ?? null;
   const onPreviewRef = useRef(onPreview);
   onPreviewRef.current = onPreview;
@@ -205,8 +207,9 @@ export function CommandPalette({
         if (event.target === event.currentTarget) close();
       }}
     >
-      <div className="palette-panel" role="dialog" aria-modal="true">
+      <div className="palette-panel" role="dialog" aria-modal="true" aria-label="Search everything">
         <input
+          {...listBox.field}
           className="palette-input"
           autoFocus
           placeholder="Search tabs, commands, files and themes"
@@ -217,12 +220,13 @@ export function CommandPalette({
           }}
           onKeyDown={onKeyDown}
         />
-        <div className="palette-list">
+        <div {...listBox.list} className="palette-list">
           {rows.length === 0 && <div className="palette-empty">Nothing matches “{query}”</div>}
           {rows.map((row, position) => (
             <Fragment key={row.key}>
               {query === "" && (position === 0 || row.group !== rows[position - 1].group) && <div className="palette-group">{row.group}</div>}
               <button
+                {...listBox.row(position)}
                 ref={position === current ? selectedRef : undefined}
                 type="button"
                 className={position === current ? "palette-item selected" : "palette-item"}

@@ -73,7 +73,7 @@ function folderKey(path: string): string {
 }
 
 /** True when `a` and `b` name the same folder, whether written `/c/x`, `C:\x` or `C:/x`; false when either is null. */
-export function sameFolder(a: string | null, b: string | null): boolean {
+function sameFolder(a: string | null, b: string | null): boolean {
   return a !== null && b !== null && folderKey(a) === folderKey(b);
 }
 

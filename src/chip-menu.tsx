@@ -2,6 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type KeyboardEv
 import { createPortal } from "react-dom";
 import { score } from "./command-palette";
 import { Icon, type IconName } from "./icons";
+import { useListBox } from "./list-box";
 
 /** One row of a chip menu, under the heading `group`. */
 export interface ChipItem {
@@ -57,6 +58,7 @@ export function ChipMenu({
   const added = typed === "" || items === null ? null : (extra?.(typed) ?? null);
   const rows = added === null ? found : [...found, added];
   const current = Math.min(selected, rows.length - 1);
+  const listBox = useListBox(current);
 
   useLayoutEffect(() => {
     const width = panelRef.current?.offsetWidth ?? 0;
@@ -99,6 +101,7 @@ export function ChipMenu({
     >
       <div ref={panelRef} className="chip-menu" style={{ left, ...place }} role="dialog" aria-modal="true" aria-label={placeholder} onKeyDown={onKeyDown}>
         <input
+          {...listBox.field}
           className="chip-menu-input"
           autoFocus
           placeholder={placeholder}
@@ -108,11 +111,12 @@ export function ChipMenu({
             setSelected(0);
           }}
         />
-        <div className="palette-list">
+        <div {...listBox.list} className="palette-list">
           {rows.map((item, position) => (
             <Fragment key={`${item.group} ${item.label} ${item.detail ?? ""}`}>
               {typed === "" && (position === 0 || item.group !== rows[position - 1].group) && <div className="palette-group">{item.group}</div>}
               <button
+                {...listBox.row(position)}
                 ref={position === current ? selectedRef : undefined}
                 type="button"
                 tabIndex={-1}

@@ -1,5 +1,5 @@
 //! Claude Code profiles: the config folders a user keeps sessions in, and how to start Claude with each. A user can have
-//! several, with any name, by starting Claude with `CLAUDE_CONFIG_DIR` set (often in a shell alias).
+//! several, such as `~/.claude-work`, by starting Claude with `CLAUDE_CONFIG_DIR` set (often in a shell alias).
 
 use std::env;
 use std::ffi::OsStr;
@@ -37,8 +37,9 @@ pub(crate) fn all() -> Vec<Profile> {
     env::home_dir().map(|home| find(&home, configured.as_deref())).unwrap_or_default()
 }
 
-/// The folder `configured` in `CLAUDE_CONFIG_DIR`, `~/.claude`, and every other folder in `home` that Claude Code has used
-/// as config folder, whatever its name: it keeps there its `projects` and, except for `~/.claude`, its `.claude.json`.
+/// The folder `configured` in `CLAUDE_CONFIG_DIR`, `~/.claude`, and every other hidden folder in `home` that Claude Code has
+/// used as config folder: it keeps there its `projects` and, except for `~/.claude`, its `.claude.json`. One that is not
+/// hidden may be a cloned repository or an unpacked archive that only looks like it, whose settings could run any command.
 fn find(home: &Path, configured: Option<&Path>) -> Vec<Profile> {
     let standard = home.join(".claude");
     let mut candidates = Vec::new();
@@ -51,6 +52,7 @@ fn find(home: &Path, configured: Option<&Path>) -> Vec<Profile> {
         .into_iter()
         .flatten()
         .flatten()
+        .filter(|entry| entry.file_name().as_encoded_bytes().starts_with(b"."))
         .map(|entry| entry.path())
         .filter(|dir| dir.join(".claude.json").is_file() && dir.join("projects").is_dir())
         .collect();
@@ -153,9 +155,9 @@ mod tests {
     }
 
     #[test]
-    fn find_tells_profiles_by_what_they_hold_whatever_their_name() {
+    fn find_tells_profiles_by_what_they_hold_and_leaves_out_folders_in_sight() {
         let home = home("find");
-        for name in [".claude-work", "clientes", ".perfil de ana"] {
+        for name in [".claude-work", ".clientes", ".perfil de ana", "cloned-repo"] {
             add_profile(&home.join(name));
         }
         fs::create_dir_all(home.join(".claude-tool")).expect("create the folder of another tool");
@@ -165,32 +167,38 @@ mod tests {
             find(&home, configured).into_iter().map(|p| (p.dir.file_name().unwrap().to_str().unwrap().to_string(), p.launch)).collect::<Vec<_>>()
         };
         let plain = found(None);
-        let configured = found(Some(&home.join("clientes")));
+        let configured = found(Some(&home.join("cloned-repo")));
 
         let _ = fs::remove_dir_all(&home);
         let named = |list: &[(&str, Launch)]| list.iter().map(|(name, launch)| (name.to_string(), *launch)).collect::<Vec<_>>();
         assert_eq!(
             plain,
-            named(&[(".claude", Launch::Plain), (".claude-work", Launch::Set), (".perfil de ana", Launch::Set), ("clientes", Launch::Set)])
+            named(&[(".claude", Launch::Plain), (".claude-work", Launch::Set), (".clientes", Launch::Set), (".perfil de ana", Launch::Set)])
         );
         assert_eq!(
             configured,
-            named(&[("clientes", Launch::Plain), (".claude", Launch::Unset), (".claude-work", Launch::Set), (".perfil de ana", Launch::Set)])
+            named(&[
+                ("cloned-repo", Launch::Plain),
+                (".claude", Launch::Unset),
+                (".claude-work", Launch::Set),
+                (".clientes", Launch::Set),
+                (".perfil de ana", Launch::Set)
+            ])
         );
     }
 
     #[test]
     fn owner_is_the_profile_with_the_transcript() {
         let home = home("owner");
-        add_profile(&home.join("otro"));
-        fs::write(home.join("otro/projects/-work").join(format!("{SESSION}.jsonl")), "{}").expect("write a transcript");
+        add_profile(&home.join(".otro"));
+        fs::write(home.join(".otro/projects/-work").join(format!("{SESSION}.jsonl")), "{}").expect("write a transcript");
         let profiles = find(&home, None);
 
         let actual = owner(&profiles, SESSION).and_then(Profile::label);
         let missing = owner(&profiles, "00000000-0000-0000-0000-000000000000").cloned();
 
         let _ = fs::remove_dir_all(&home);
-        assert_eq!(actual.as_deref(), Some("otro"));
+        assert_eq!(actual.as_deref(), Some(".otro"));
         assert_eq!(missing, None);
     }
 

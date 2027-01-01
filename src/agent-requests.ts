@@ -12,13 +12,13 @@ export type AgentRequest = { id: string; tab: string } & (
 );
 
 /** The JSON document Claude gets back; `ok` is false when any part of the request was refused. */
-export interface AgentReply {
+interface AgentReply {
   ok: boolean;
   [field: string]: unknown;
 }
 
 /** What a request leads to: the actions to dispatch, the reply for Claude and the notice for the user, if any. */
-export interface AgentAnswer {
+interface AgentAnswer {
   actions: Action[];
   reply: AgentReply;
   notice: string | null;
@@ -28,7 +28,7 @@ export interface AgentAnswer {
 class Refusal extends Error {}
 
 /** Whether the terminal of a tab has printed nothing for long enough to count as quiet. */
-export type IsQuiet = (tabId: string) => boolean;
+type IsQuiet = (tabId: string) => boolean;
 
 /** A section and the actions that create it, none when it already exists. */
 interface SectionTarget {

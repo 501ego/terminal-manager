@@ -46,7 +46,7 @@ interface LineStart {
 }
 
 /** What the suggestions know of their pane. */
-export interface SuggestPane {
+interface SuggestPane {
   tab: string;
   profile: string;
   /** The folder of the shell. */
@@ -59,7 +59,7 @@ export interface SuggestPane {
   onView: (view: SuggestView | null) => void;
 }
 
-export interface Suggest extends IDisposable {
+interface Suggest extends IDisposable {
   /** The shell printed its prompt: what is typed starts at the cursor. */
   begin: () => void;
   /** The line was sent or left. */
@@ -90,6 +90,14 @@ function invokeList(command: string, args: Record<string, unknown> = {}): Promis
     logFailure(command)(error);
     return [];
   });
+}
+
+let pathCommands: Promise<string[]> | null = null;
+
+/** The names of the commands on PATH, which the app reads once. */
+function commandNames(): Promise<string[]> {
+  pathCommands ??= invokeList("path_commands");
+  return pathCommands;
 }
 
 /**
@@ -138,7 +146,7 @@ export function watchSuggest(term: Terminal, pane: SuggestPane): Suggest {
     if (!disposed) records = loaded;
     debugLog("suggest", `tab=${tab} history loaded records=${loaded.length}`);
   });
-  void invokeList("path_commands").then((names) => {
+  void commandNames().then((names) => {
     if (!disposed) commands = names;
     debugLog("suggest", `tab=${tab} path commands loaded count=${names.length}`);
   });

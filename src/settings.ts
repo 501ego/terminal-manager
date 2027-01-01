@@ -3,16 +3,16 @@ import { parseCustomThemes, withValidThemes } from "./custom-themes";
 import { DEFAULT_THEMES, type Theme, type ThemeId } from "./themes";
 
 /** Command separator placements offered in the settings dialog: off, or the side of the row the line sits on. */
-export const SEPARATOR_STYLES = ["off", "left", "center", "right"] as const;
+const SEPARATOR_STYLES = ["off", "left", "center", "right"] as const;
 
 /** One entry of `SEPARATOR_STYLES`. */
-export type SeparatorStyle = (typeof SEPARATOR_STYLES)[number];
+type SeparatorStyle = (typeof SEPARATOR_STYLES)[number];
 
 /** Contrast ratios offered: none, and what WCAG asks for a text that reads (AA) and that reads easily (AAA). */
-export const MIN_CONTRASTS = [1, 4.5, 7] as const;
+const MIN_CONTRASTS = [1, 4.5, 7] as const;
 
 /** What may show a desktop notification: nothing, long commands, or also a Claude that waits or finished. */
-export const NOTIFY_LEVELS = ["off", "commands", "all"] as const;
+const NOTIFY_LEVELS = ["off", "commands", "all"] as const;
 
 /** What the prompt of the app can show, in its order. */
 export const CHIP_NAMES = ["user", "python", "node", "folder", "git"] as const;
@@ -55,7 +55,7 @@ export type Settings = {
   promptChips: boolean;
   /** The chips shown, in the order of `CHIP_NAMES`. */
   chips: readonly ChipName[];
-  /** Starts the Python environment of a folder on entering it (bash only, see `prompt.bash`). */
+  /** Starts the Python environment of a folder on entering it, if it was ever started by hand (bash only, `prompt.bash`). */
   autoVenv: boolean;
   /** Writes a verbose trace (suggestions, shell markers, Claude events, paste) to `debug.log`; for diagnosing bugs. */
   debugLog: boolean;
@@ -121,10 +121,10 @@ export const FONT_SIZES: readonly number[] = Array.from({ length: 15 }, (_, inde
 export const SCROLLBACK_SIZES: readonly number[] = [500, 1000, 2000, 5000, 10000];
 
 /** Cursor shapes offered in the settings dialog. */
-export const CURSOR_STYLES: readonly Settings["cursorStyle"][] = ["block", "bar", "underline"];
+const CURSOR_STYLES: readonly Settings["cursorStyle"][] = ["block", "bar", "underline"];
 
 /** Rounds `n` and clamps it to the first and last entry of the option list of `field`. */
-export function clampSetting(field: "fontSize" | "scrollback", n: number): number {
+function clampSetting(field: "fontSize" | "scrollback", n: number): number {
   const options = field === "fontSize" ? FONT_SIZES : SCROLLBACK_SIZES;
   return Math.min(Math.max(Math.round(n), Math.min(...options)), Math.max(...options));
 }

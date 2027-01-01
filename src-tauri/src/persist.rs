@@ -84,7 +84,10 @@ pub(crate) fn atomic_write(path: &Path, text: &str) -> Result<(), String> {
     file.write_all(text.as_bytes()).map_err(|e| failed("writing", &tmp, &e))?;
     file.sync_all().map_err(|e| failed("syncing", &tmp, &e))?;
     drop(file);
-    fs::rename(&tmp, path).map_err(|e| failed("renaming", &tmp, &e))
+    fs::rename(&tmp, path).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        failed("renaming", &tmp, &e)
+    })
 }
 
 pub(crate) fn is_tab_id(id: &str) -> bool {

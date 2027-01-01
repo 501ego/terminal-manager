@@ -3758,7 +3758,7 @@ dependencies = [
 
 [[package]]
 name = "terminal-manager"
-version = "1.4.1"
+version = "1.4.2"
 dependencies = [
  "gtk",
  "libc",
@@ -3770,6 +3770,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
+ "tokio",
 ]
 
 [[package]]

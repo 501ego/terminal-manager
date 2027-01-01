@@ -31,12 +31,13 @@
       [[ $1 == nondestructive ]] || unset -f deactivate
     }
   }
-  __tm_made_here() {
-    local f=$1/bin/activate text at=$1
-    [[ -f $f ]] || f=$1/Scripts/activate
-    [[ -f $f ]] && text=$(<"$f") || return
-    [[ $OSTYPE != msys ]] || at=$(cygpath -w "$1")
-    [[ $text == *"$at"* || $text == *"$(cd -P "$1" && command pwd)"* ]]
+  # The environments the user has started by hand, one in each line: only those start by themselves. Any other may have
+  # come inside an archive or a repository, and could replace any command.
+  __tm_envs=${TM_EVENTS%[/\\]*}/python-envs
+  __tm_known() {
+    local known=
+    [[ -f $__tm_envs ]] && known=$(<"$__tm_envs")
+    [[ $'\n'$known$'\n' == *$'\n'"$1"$'\n'* ]]
   }
   __tm_venv() {
     local v=
@@ -46,13 +47,9 @@
     [[ -n $__tm_auto && $VIRTUAL_ENV == "$__tm_auto" && $v != "$__tm_auto" ]] && deactivate
     [[ $v == "$__tm_off" ]] || __tm_off=
     if [[ -n $v && -z $VIRTUAL_ENV$__tm_off && ${CONDA_DEFAULT_ENV:-base} == base ]]; then
-      # An environment that came inside a repository or an archive, or is of someone else, could replace any command:
-      # only by hand. One made here has its own folder written in its scripts.
-      if [[ -O $v/pyvenv.cfg ]] && __tm_made_here "$v" && ! command git -c core.fsmonitor=false -C "${v%/*}" ls-files --error-unmatch -- "${v##*/}/pyvenv.cfg" &>/dev/null; then
-        __tm_enter "$v"
-      else
-        __tm_off=$v
-      fi
+      if [[ -O $v/pyvenv.cfg ]] && __tm_known "$v"; then __tm_enter "$v"; else __tm_off=$v; fi
+    elif [[ -n $v && $VIRTUAL_ENV != "$__tm_was" && $VIRTUAL_ENV != "$__tm_auto" && $VIRTUAL_ENV -ef $v ]]; then
+      __tm_known "$v" || printf '%s\n' "$v" 2>/dev/null >>"$__tm_envs"
     fi
     __tm_was=$VIRTUAL_ENV
   }

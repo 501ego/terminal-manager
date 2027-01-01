@@ -17,7 +17,7 @@ type BuiltInId =
 /** Identifier of a color theme: one of the app, or one made by the user. */
 export type ThemeId = BuiltInId | `custom-${number}`;
 
-export type Scheme = "dark" | "light";
+type Scheme = "dark" | "light";
 
 export const TERMINAL_COLORS = [
   "foreground",

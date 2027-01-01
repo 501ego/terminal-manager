@@ -11,7 +11,7 @@ const LIGHT_BANDS = 5;
 const GREY = 0.03;
 
 /** What a picture gives a theme: its main colors, the most striking first, and the hue that fills most of it. */
-export interface PictureColors {
+interface PictureColors {
   colors: string[];
   hue: number;
 }

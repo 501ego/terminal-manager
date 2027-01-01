@@ -7,8 +7,11 @@ const PASTE_END = "\x1b[201~";
 // Focus-in/out reports (DECSET 1004, enabled by ConPTY): the shell does not need them, and after a
 // focus-in the next keystroke was sometimes lost downstream of xterm.
 const FOCUS_REPORT = /\x1b\[[IO]/g;
-/** Deletes the line, whatever was typed and wherever its cursor is; the `i` is for the command mode of vi, to type again. */
-export const CLEAR_LINE = "\x0b\x15i\x15";
+/**
+ * Deletes the line, whatever was typed and wherever its cursor is: with the keys of emacs, then with those of vi, which
+ * end in the mode to type again and mean nothing to emacs.
+ */
+export const CLEAR_LINE = "\x0b\x15\x1b0Di\x15";
 /** Input with no control byte (C0, DEL, C1): what the shell echoes one character per character. */
 export const PLAIN_INPUT = /^[^\x00-\x1f\x7f-\x9f]+$/u;
 

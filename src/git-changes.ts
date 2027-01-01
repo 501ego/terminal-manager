@@ -9,7 +9,7 @@ export interface GitChanges {
   removed: number;
 }
 
-export interface GitDiff {
+interface GitDiff {
   root: string;
   patch: string;
   truncated: boolean;

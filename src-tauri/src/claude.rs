@@ -137,12 +137,17 @@ fn register_hook_in(path: &Path, script: &Path) -> Result<bool, String> {
     };
     // Where a link leads, so that it stays one.
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    // `atomic_write` would replace it all the same.
+    if fs::metadata(&real).is_ok_and(|meta| meta.permissions().readonly()) {
+        return Err("the file is read-only".to_string());
+    }
     persist::atomic_write(&real, &text)?;
     Ok(true)
 }
 
 /// The Claude Code `settings` with the hook `script` added to the `HOOK_EVENTS` that do not run one yet; `None` when all
-/// do. An entry that runs another copy of the script counts, as the script writes where the tab tells it to.
+/// do. An entry that runs another copy of the script counts, as the script writes where the tab tells it to, and one
+/// whose copy is gone, as in settings brought from another computer, runs this one from now on.
 fn with_hook(settings: &str, script: &Path) -> Result<Option<String>, String> {
     let mut doc: Value = serde_json::from_str(settings).map_err(|e| e.to_string())?;
     let hooks = doc
@@ -161,11 +166,14 @@ fn with_hook(settings: &str, script: &Path) -> Result<Option<String>, String> {
             .or_insert_with(|| json!([]))
             .as_array_mut()
             .ok_or_else(|| format!("`hooks.{event}` is not a list"))?;
-        let registered = groups
-            .iter()
-            .filter_map(|group| group.get("hooks")?.as_array())
-            .flatten()
-            .any(|hook| hook.to_string().contains(HOOK_FILE));
+        let mut registered = false;
+        for hook in groups.iter_mut().filter_map(|group| group.get_mut("hooks")?.as_array_mut()).flatten() {
+            if hook["command"] != command && runs_lost_script(hook) {
+                hook["command"] = json!(command);
+                changed = true;
+            }
+            registered |= hook.to_string().contains(HOOK_FILE);
+        }
         if !registered {
             groups.push(json!({ "hooks": [{ "type": "command", "command": command }] }));
             changed = true;
@@ -176,6 +184,13 @@ fn with_hook(settings: &str, script: &Path) -> Result<Option<String>, String> {
     }
     let text = serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?;
     Ok(Some(format!("{text}\n")))
+}
+
+/// Whether `hook` was written by `with_hook` for a copy of the script that is gone.
+fn runs_lost_script(hook: &Value) -> bool {
+    let command = hook.get("command").and_then(Value::as_str);
+    let script = command.and_then(|command| command.strip_prefix("node \"")?.strip_suffix('"'));
+    script.is_some_and(|script| script.ends_with(HOOK_FILE) && !Path::new(script).exists())
 }
 
 /// Parses one event file; `None` for anything malformed, so a bad file can never reach the UI.
@@ -472,7 +487,7 @@ fn list_sessions_cached(projects: &Path, max: usize) -> (Vec<ClaudeSession>, usi
 
 /// Lists the past Claude Code sessions of every profile, newest first, at most `MAX_SESSIONS`.
 #[tauri::command(async)]
-pub fn claude_sessions() -> Result<Vec<ClaudeSession>, String> {
+pub fn claude_sessions() -> Vec<ClaudeSession> {
     let started = Instant::now();
     let mut sessions = Vec::new();
     let (mut skipped, mut cached, mut profiles) = (0, 0, 0);
@@ -493,7 +508,7 @@ pub fn claude_sessions() -> Result<Vec<ClaudeSession>, String> {
             started.elapsed().as_millis()
         ),
     );
-    Ok(sessions)
+    sessions
 }
 
 /// The newest `max` of `sessions`, newest first; of a session that several profiles have, only its newest copy.
@@ -662,7 +677,23 @@ mod tests {
             assert_eq!(groups.len(), if event == "Stop" { 2 } else { 1 }, "{event}");
         }
         assert_eq!(with_hook(&actual, script), Ok(None));
-        assert_eq!(with_hook(&actual, Path::new("/other/claude-hook.mjs")), Ok(None));
+    }
+
+    #[test]
+    fn with_hook_keeps_another_copy_of_the_script_and_replaces_one_that_is_gone() {
+        let dir = std::env::temp_dir().join(format!("tm-hook-copy-{}", std::process::id()));
+        fs::create_dir_all(&dir).expect("create a folder");
+        let copy = dir.join(HOOK_FILE);
+        fs::write(&copy, "").expect("write a copy");
+        let script = Path::new("/data/claude-hook.mjs");
+        let settings = with_hook("{}", &copy).expect("valid settings").expect("a change");
+
+        let kept = with_hook(&settings, script);
+        fs::remove_dir_all(&dir).expect("remove the copy");
+        let replaced = with_hook(&settings, script);
+
+        assert_eq!(kept, Ok(None));
+        assert_eq!(replaced, with_hook("{}", script));
     }
 
     #[test]
@@ -691,6 +722,22 @@ mod tests {
         let kept = fs::read_to_string(home.join(".claude/settings.json")).expect("read settings");
         let _ = fs::remove_dir_all(&home);
         assert!(kept.starts_with("{\n  \"model\": \"opus\",\n  \"hooks\""), "{kept}");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn register_hook_in_leaves_read_only_settings() {
+        use std::os::unix::fs::PermissionsExt;
+        let path = std::env::temp_dir().join(format!("tm-locked-settings-{}", std::process::id()));
+        fs::write(&path, "{}").expect("write settings");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).expect("lock them");
+
+        let actual = register_hook_in(&path, Path::new("/data/claude-hook.mjs"));
+
+        let text = fs::read_to_string(&path).expect("read settings");
+        fs::remove_file(&path).expect("remove them");
+        assert!(actual.is_err());
+        assert_eq!(text, "{}");
     }
 
     #[test]

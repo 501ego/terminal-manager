@@ -77,7 +77,7 @@ export type StartCommand =
 export type ClaudeEventKind = "start" | "prompt" | "stop" | "failure" | "interrupt" | "end" | "notify";
 
 /** A split view: a layout tree of at least two tab ids; `maximized` is the tab shown alone, or null. */
-export interface Group {
+interface Group {
   layout: Layout;
   maximized: string | null;
 }
@@ -102,7 +102,7 @@ export interface State {
 }
 
 /** A closed tab and the tab that followed it in its section, null for the last one. */
-export interface ClosedTab {
+interface ClosedTab {
   tab: Tab;
   beforeId: string | null;
 }
@@ -114,7 +114,7 @@ export interface SidebarLayout {
 }
 
 /** A tab as written to `state.json`. */
-export interface SavedTab {
+interface SavedTab {
   id: string;
   title: string;
   customTitle: boolean;
@@ -128,12 +128,12 @@ export interface SavedTab {
 }
 
 /** A split group node as written to `state.json`: a tab leaf or a split of two nodes. */
-export type SavedLayout =
+type SavedLayout =
   | { tab: string }
   | { dir: "row" | "column"; ratio: number; a: SavedLayout; b: SavedLayout };
 
 /** The version 3 `state.json` document. */
-export interface SavedWorkspace {
+interface SavedWorkspace {
   version: 3;
   savedAt: number;
   tabs: SavedTab[];
@@ -145,7 +145,7 @@ export interface SavedWorkspace {
 }
 
 /** A validated workspace read back from `state.json`. */
-export interface RestoredWorkspace {
+interface RestoredWorkspace {
   state: State;
   sidebar: SidebarLayout;
 }
@@ -268,7 +268,7 @@ export function groupOf(state: State, tabId: string | null): Group | undefined {
 }
 
 /** Most panes one split view may hold. */
-export const MAX_GROUP_PANES = 4;
+const MAX_GROUP_PANES = 4;
 
 /** Returns whether the split view of `tabId` (or `tabId` alone) can take one more pane. */
 export function canGrow(state: State, tabId: string | null): boolean {
@@ -462,7 +462,7 @@ function restoreTab(tab: Tab): Tab {
 }
 
 /** `history` with `record` first, any older copy of the same session dropped, at most five entries. */
-export function rememberSession(history: ClaudeRecord[], record: ClaudeRecord): ClaudeRecord[] {
+function rememberSession(history: ClaudeRecord[], record: ClaudeRecord): ClaudeRecord[] {
   return [record, ...history.filter((entry) => entry.id !== record.id)].slice(0, MAX_CLAUDE_HISTORY);
 }
 

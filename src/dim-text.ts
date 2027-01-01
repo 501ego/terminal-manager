@@ -15,8 +15,9 @@ export function dimColor(color: string, back: string, least: number): string {
 }
 
 /**
- * The styles of the dim texts of every terminal made of text. They count more than those xterm writes for them, so they
- * leave out a text on a background of its own, as an inverse one, and the colors that are of no theme.
+ * The styles of the dim texts of every terminal made of text. They count more than the styles of xterm for them, so they
+ * leave out a text on a background of its own, as an inverse one, and the colors that are of no theme. A color that does
+ * not read even when it is not dim gets its contrast from xterm itself (see `vite.config.ts`).
  */
 export function dimStyles({ terminal }: Theme, least: number): string {
   const rule = (selector: string, color: string): string =>

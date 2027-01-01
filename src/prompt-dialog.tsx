@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
 import { keepFocus, useFocusBack } from "./focus-back";
 
 /**
@@ -23,6 +23,7 @@ export function PromptDialog({
 }>) {
   const [value, setValue] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const question = useId();
   useFocusBack();
 
   const submit = (): void => {
@@ -47,11 +48,12 @@ export function PromptDialog({
 
   return (
     <div className="close-dialog" onMouseDown={keepFocus}>
-      <div className="close-dialog-panel" role="dialog" aria-modal="true" onKeyDown={onKeyDown}>
-        <p>{message}</p>
+      <div className="close-dialog-panel" role="dialog" aria-modal="true" aria-labelledby={question} onKeyDown={onKeyDown}>
+        <p id={question}>{message}</p>
         <input
           className="menu-input prompt-input"
           autoFocus
+          aria-labelledby={question}
           placeholder={placeholder}
           value={value}
           onChange={(event) => {

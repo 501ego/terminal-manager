@@ -12,7 +12,7 @@ const MAX_BLOCKS = 500;
 const MARK_MS = 1600;
 
 /** Follows the commands a shell reports with OSC 133, to go from one to another and to take the output of one. */
-export interface CommandBlocks extends IDisposable {
+interface CommandBlocks extends IDisposable {
   /** The shell prints its prompt from here on, or just `printed` it alone on the screen. */
   onPrompt: (printed?: boolean) => void;
   onOutput: () => void;

@@ -2,7 +2,8 @@
 //! It only lists files: it runs none of the programs it finds.
 
 use std::env;
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -37,6 +38,8 @@ pub struct NodeChoices {
 }
 
 const MAX_NAMES: usize = 500;
+/// Most read of a file that states a version.
+const MAX_VERSION_BYTES: u64 = 64 * 1024;
 /// The versions 3.N looked for among the programs of the system.
 const MIN_MINOR: u32 = 6;
 const MAX_MINOR: u32 = 40;
@@ -46,6 +49,13 @@ fn names_in(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = entries.flatten().take(MAX_NAMES).filter_map(|entry| entry.file_name().into_string().ok()).collect();
     names.sort();
     names
+}
+
+/// The text of a file of a project, which could also be a link to a device or a pipe, without end.
+fn small_text(path: &Path) -> Option<String> {
+    let mut text = String::new();
+    File::open(path.is_file().then_some(path)?).ok()?.take(MAX_VERSION_BYTES).read_to_string(&mut text).ok()?;
+    Some(text)
 }
 
 /// The numbers of a version such as `v20.11.1`, `3.12` or `cpython-3.12.1-linux`; empty for another text.
@@ -66,7 +76,7 @@ fn project_dirs<'a>(dir: &'a Path, home: Option<&'a Path>) -> impl Iterator<Item
 
 /// The environment in `dir`, with the version its `pyvenv.cfg` states.
 fn environment(dir: &Path) -> Option<Python> {
-    let config = fs::read_to_string(dir.join("pyvenv.cfg")).ok()?;
+    let config = small_text(&dir.join("pyvenv.cfg"))?;
     let version = config
         .lines()
         .filter_map(|line| line.split_once('='))
@@ -154,7 +164,7 @@ fn node_versions(dir: &Path) -> Vec<String> {
 }
 
 fn wanted_node(dir: &Path, home: Option<&Path>) -> Option<String> {
-    let text = project_dirs(dir, home).find_map(|dir| [".nvmrc", ".node-version"].iter().find_map(|name| fs::read_to_string(dir.join(name)).ok()))?;
+    let text = project_dirs(dir, home).find_map(|dir| [".nvmrc", ".node-version"].iter().find_map(|name| small_text(&dir.join(name))))?;
     let wanted = text.trim();
     let plain = !wanted.is_empty() && wanted.len() <= 40 && wanted.chars().all(|c| c.is_ascii_alphanumeric() || "./*-".contains(c));
     plain.then(|| wanted.to_string())
@@ -223,5 +233,17 @@ mod tests {
         assert_eq!(wanted.as_deref(), Some("20"));
         assert_eq!(versions, ["v20.11.1", "v20.9.0", "v9.1.0"]);
         assert_eq!(unsafe_wanted, None);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn small_text_refuses_a_link_to_a_device_without_end() {
+        let link = env::temp_dir().join(format!("tm-versions-link-{}", std::process::id()));
+        std::os::unix::fs::symlink("/dev/zero", &link).unwrap();
+
+        let actual = small_text(&link);
+
+        fs::remove_file(&link).unwrap();
+        assert_eq!(actual, None);
     }
 }

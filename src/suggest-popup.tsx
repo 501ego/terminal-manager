@@ -30,7 +30,7 @@ const KIND_TAGS: Record<Item["kind"], string> = {
 export const POPUP_ROWS = 12;
 
 /** Returns the first visible row: `first` moved the least that keeps `index` inside the `POPUP_ROWS` window over `total` rows. */
-export function scrollWindow(first: number, index: number, total: number): number {
+function scrollWindow(first: number, index: number, total: number): number {
   const moved = index < first ? index : Math.max(first, index - POPUP_ROWS + 1);
   return Math.max(0, Math.min(moved, total - POPUP_ROWS));
 }

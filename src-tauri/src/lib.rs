@@ -89,11 +89,21 @@ fn timed<R: tauri::Runtime>(
     }
 }
 
+/// Threads that run the commands of the interface. One that reads a network folder that does not answer keeps its
+/// thread, and with one for each core, as Tauri has by itself, a few tabs in such a folder would stop all the others.
+const COMMAND_THREADS: usize = 64;
+
 /// Starts the Tauri application with the PTY session registry and bridge commands.
 pub fn run() {
     applog::mark_start();
     let software = platform::choose_rendering();
     let contained = platform::contain_process_tree();
+    let commands = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(COMMAND_THREADS)
+        .enable_all()
+        .build()
+        .expect("error while starting the threads of the commands");
+    tauri::async_runtime::set(commands.handle().clone());
     tauri::Builder::default()
         // Must be first: a second launch exits here instead of lingering without a window.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {

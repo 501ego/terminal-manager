@@ -18,13 +18,14 @@ const FLUSH_MIN: usize = 4096;
 const IDLE: Duration = Duration::from_millis(5);
 const MAIN_WINDOW: &str = "main";
 /// Deletes the line, whatever was typed and wherever its cursor is; the `i` is for the command mode of vi, to type again.
-const CLEAR_LINE: &str = "\x0b\x15i\x15";
+const CLEAR_LINE: &str = "\x0b\x15\x1b0Di\x15";
 /// Chunks read from a terminal that may wait for the window; past them the terminal is not read, and its program waits.
 const READ_AHEAD: usize = 16;
 /// Most output the window may hold without having drawn it (see `Backlog`).
 const BACKLOG_MAX: usize = 1024 * 1024;
-/// How long what a shell printed before it failed may take to come out of its terminal.
-const LAST_OUTPUT: Duration = Duration::from_millis(500);
+/// How long what a shell printed before it failed may take to be shown. The interface closes the tab of one that ended
+/// with 0, and keeps the others open to show the error.
+const LAST_OUTPUT: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 struct Held {
@@ -94,6 +95,8 @@ pub(crate) const INHERITED_SESSION_MARKERS: [&str; 10] = [
 ];
 /// The app's own working directory; a shell that inherits it may report it instead of its start dir.
 const INHERITED_DIR_VARS: [&str; 2] = ["PWD", "OLDPWD"];
+/// The terminal the app was started from, which is not the one its shells run in.
+const INHERITED_TERMINAL_VARS: [&str; 2] = ["TERM_PROGRAM", "TERM_PROGRAM_VERSION"];
 
 /// A PTY input write or output send that takes this long is logged: the shell or the webview is not keeping up.
 const SLOW_PTY_WAIT: Duration = Duration::from_millis(500);
@@ -110,9 +113,11 @@ struct Session {
     profile: String,
 }
 
-/// Writes queued input to the PTY in order until the session is removed or a write fails.
-fn write_loop(mut writer: Box<dyn Write + Send>, queue: Receiver<Vec<u8>>, id: u32) {
+/// Writes queued input to the PTY in order until the session is removed or a write fails, noting it (without its text) in
+/// the diagnostic log.
+fn write_loop(mut writer: Box<dyn Write + Send>, queue: Receiver<Vec<u8>>, id: u32, app: &AppHandle) {
     for data in queue {
+        log_input(app, id, &data);
         let started = Instant::now();
         let written = writer.write_all(&data).and_then(|()| writer.flush());
         let detail = format!("input write session={id} bytes={} (shell slow to read)", data.len());
@@ -228,29 +233,27 @@ fn wait_loop(mut child: Box<dyn Child + Send + Sync>, id: u32, app: AppHandle, o
             return;
         }
     };
-    // The interface closes the tab of a shell that ended with 0, and keeps the others open to show the error.
-    let closes_tab = status.exit_code() == 0;
     let Some(session) = app.state::<Sessions>().lock().ok().and_then(|mut map| map.remove(&id)) else {
         return;
     };
     let closed = Arc::clone(&session.closed);
-    closed.store(closes_tab, Ordering::Relaxed);
     session.backlog.end();
     drop(session);
+    // So that the error comes after it, and what a job left behind prints later does not hide it.
+    if status.exit_code() != 0 {
+        thread::sleep(LAST_OUTPUT);
+    }
+    closed.store(true, Ordering::Relaxed);
     applog::write("INFO", "pty", &format!("pty exit session={id} code={}", status.exit_code()));
     if let Err(e) = on_exit.send(status.exit_code()) {
         applog::report("WARN", "pty", &format!("pty exit channel send failed: {e}"));
-    }
-    if !closes_tab {
-        thread::sleep(LAST_OUTPUT);
-        closed.store(true, Ordering::Relaxed);
     }
 }
 
 const BASH_PROMPT: &str = include_str!("prompt.bash");
 
 /// The variables that make a bash report its prompt, folder, branch and commands (see `BASH_TITLE_HOOK`). `options` asks
-/// for more: `c` for the prompt of the app, `v` to start the Python environment of the folder (see `prompt.bash`).
+/// for more: `c` for the prompt of the app, `v` to start the Python environments the user knows (see `prompt.bash`).
 pub(crate) fn bash_marks(options: &str) -> Vec<(&'static str, String)> {
     const COMMAND_MARK: &str = r"\e]133;C\a";
     let options: String = options.chars().filter(|option| "cv".contains(*option)).collect();
@@ -469,7 +472,8 @@ pub fn pty_spawn(
     let (program, args) = platform::shell_command(&profile, cwd.as_deref())?;
     let history = history_file(&app, &tab);
     let mut cmd = CommandBuilder::new(program);
-    for name in INHERITED_SESSION_MARKERS.iter().chain(&INHERITED_DIR_VARS).chain(platform::app_only_vars()) {
+    let inherited = INHERITED_SESSION_MARKERS.iter().chain(&INHERITED_DIR_VARS).chain(&INHERITED_TERMINAL_VARS);
+    for name in inherited.chain(platform::app_only_vars()) {
         cmd.env_remove(name);
     }
     for arg in args {
@@ -509,7 +513,8 @@ pub fn pty_spawn(
 
     let id = sessions.next.fetch_add(1, Ordering::Relaxed);
     let (input, queue) = mpsc::channel();
-    thread::spawn(move || write_loop(writer, queue, id));
+    let logging = app.clone();
+    thread::spawn(move || write_loop(writer, queue, id, &logging));
     let killer = child.clone_killer();
     sessions.lock()?.insert(
         id,
@@ -531,34 +536,32 @@ pub fn pty_spawn(
     Ok(id)
 }
 
-/// Writes keyboard input to the PTY of session `id`, noting it (without its text) in the diagnostic log. Not `async`, as
-/// it only queues it: with every worker waiting for a slow disk no tab would take a key.
+/// Queues keyboard input for the PTY of session `id` (see `write_loop`). Not `async`: with every worker waiting for a slow
+/// disk no tab would take a key.
 #[tauri::command]
-pub fn pty_write(app: AppHandle, id: u32, data: String, sessions: State<'_, Sessions>) -> Result<(), String> {
-    log_input(&app, id, data.as_bytes());
+pub fn pty_write(id: u32, data: String, sessions: State<'_, Sessions>) -> Result<(), String> {
     write_session(&sessions, id, data.as_bytes())
 }
 
 /// Types `claude <args>` into the shell of session `id`, in place of what was being typed, for the Claude Code profile of
 /// the Claude session `like` (see `profiles::command_line`).
-fn type_claude(app: &AppHandle, sessions: &Sessions, id: u32, like: Option<&str>, args: &str) -> Result<(), String> {
+fn type_claude(sessions: &Sessions, id: u32, like: Option<&str>, args: &str) -> Result<(), String> {
     let shell = sessions.lock()?.get(&id).ok_or_else(|| missing(id))?.profile.clone();
     let mut command = profiles::command_line(&shell, like.filter(|session| persist::is_uuid(session)), args)?;
     // Those keys mean nothing to cmd.
     if shell != "cmd" {
         command.insert_str(0, CLEAR_LINE);
     }
-    log_input(app, id, command.as_bytes());
     write_session(sessions, id, command.as_bytes())
 }
 
 /// Types `claude -r <session>` into the shell of session `id`; `session` must be a Claude session uuid.
 #[tauri::command(async)]
-pub fn claude_resume(app: AppHandle, id: u32, session: String, sessions: State<'_, Sessions>) -> Result<(), String> {
+pub fn claude_resume(id: u32, session: String, sessions: State<'_, Sessions>) -> Result<(), String> {
     if !persist::is_uuid(&session) {
         return Err("invalid Claude session id".to_string());
     }
-    type_claude(&app, &sessions, id, Some(&session), &format!("-r {session}"))
+    type_claude(&sessions, id, Some(&session), &format!("-r {session}"))
 }
 
 /// Whether `name` can be passed to `claude -w`: a worktree name (letters, digits, `.`, `_`, `-`,
@@ -578,7 +581,6 @@ fn is_worktree_name(name: &str) -> bool {
 /// starting a bash comment.
 #[tauri::command(async)]
 pub fn claude_worktree(
-    app: AppHandle,
     id: u32,
     name: String,
     like: Option<String>,
@@ -587,7 +589,7 @@ pub fn claude_worktree(
     if !is_worktree_name(&name) {
         return Err("invalid worktree name".to_string());
     }
-    type_claude(&app, &sessions, id, like.as_deref(), &format!("-w \"{name}\""))
+    type_claude(&sessions, id, like.as_deref(), &format!("-w \"{name}\""))
 }
 
 /// Whether `c` is a digit or a Latin letter, accented ones included. Other scripts are left out: Windows can turn some
@@ -609,7 +611,6 @@ pub(crate) fn is_session_name(name: &str) -> bool {
 /// of the Claude session `like`.
 #[tauri::command(async)]
 pub fn claude_named(
-    app: AppHandle,
     id: u32,
     name: String,
     like: Option<String>,
@@ -618,7 +619,7 @@ pub fn claude_named(
     if !is_session_name(&name) {
         return Err("invalid Claude session name".to_string());
     }
-    type_claude(&app, &sessions, id, like.as_deref(), &format!("-n \"{name}\""))
+    type_claude(&sessions, id, like.as_deref(), &format!("-n \"{name}\""))
 }
 
 /// The window drew `bytes` of the output of session `id` (see `Backlog`). A session that ended waits for nothing.
@@ -642,7 +643,7 @@ pub fn pty_resize(id: u32, cols: u16, rows: u16, sessions: State<'_, Sessions>) 
 }
 
 /// Removes session `id` from the registry and kills its shell process.
-#[tauri::command]
+#[tauri::command(async)]
 pub fn pty_kill(id: u32, sessions: State<'_, Sessions>) -> Result<(), String> {
     let mut session = sessions.lock()?.remove(&id).ok_or_else(|| missing(id))?;
     session.closed.store(true, Ordering::Relaxed);
@@ -957,12 +958,16 @@ mod profile_tests {
         std::fs::create_dir_all(home.join("app/src")).unwrap();
         std::fs::write(venv.join("pyvenv.cfg"), "version = 3.10.1\n").unwrap();
         let script = r#"
+            TM_EVENTS=$TM_DIR/claude-events
             show() { eval "$TM_PROMPT"; [[ $PATH == *"$TM_DIR/app/.venv/bin"* ]] && p=on || p=off; echo "$1 ${VIRTUAL_ENV#"$TM_DIR/"} $p" >&3; }
             exec 3>&1 >/dev/null
             before=$PATH
-            cd "$TM_DIR/app/src"; show foreign
+            cd "$TM_DIR/app/src"; show unknown
+            VIRTUAL_ENV=$TM_DIR/other; show other
+            unset VIRTUAL_ENV; show still-unknown
+            VIRTUAL_ENV=$TM_DIR/app/.venv; show by-hand; show again-by-hand
+            unset VIRTUAL_ENV; show ended-by-hand
             cd "$TM_DIR"; show home
-            echo "VIRTUAL_ENV='$TM_DIR/app/.venv'" > app/.venv/bin/activate
             cd app/src; show inside
             cd "$TM_DIR"; show left
             [[ $PATH == "$before" ]] && echo same-path >&3
@@ -971,13 +976,14 @@ mod profile_tests {
             show still-ended
             cd ..; show out
             cd app; show back
+            cat "$TM_DIR/python-envs" >&3
         "#;
 
         let actual = prompt_output("cv", &home, script);
 
         std::fs::remove_dir_all(&home).unwrap();
-        let expected = "foreign  off\nhome  off\ninside app/.venv on\nleft  off\nsame-path\nagain app/.venv on\nended  off\nstill-ended  off\nout  off\nback app/.venv on\n";
-        assert_eq!(actual, expected);
+        let expected = "unknown  off\nother other off\nstill-unknown  off\nby-hand app/.venv off\nagain-by-hand app/.venv off\nended-by-hand  off\nhome  off\ninside app/.venv on\nleft  off\nsame-path\nagain app/.venv on\nended  off\nstill-ended  off\nout  off\nback app/.venv on\n";
+        assert_eq!(actual, format!("{expected}{}\n", venv.display()));
     }
 
     #[cfg(unix)]
