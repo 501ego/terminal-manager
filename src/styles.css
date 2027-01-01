@@ -1010,9 +1010,18 @@ label.plain-button:hover {
 }
 
 /* The theme editor, at a side so that the app shows the theme being made. */
+/* It takes only its own place, under the questions of the app, which is used meanwhile. */
 .close-dialog.side {
+  left: auto;
+  z-index: 15;
   align-items: stretch;
-  justify-content: flex-end;
+}
+
+/* Where the window has room for both, it covers nothing. */
+@media (min-width: 1100px) {
+  .app.beside-editor {
+    width: calc(100% - 460px);
+  }
 }
 
 .close-dialog.side > .settings-panel {

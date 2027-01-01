@@ -445,7 +445,7 @@ export const THEMES: readonly Theme[] = [
       foreground: "#DEDEDE",
       background: "#121212",
       cursor: "#FFA560",
-      cursorAccent: "#FFFFFF",
+      cursorAccent: "#121212",
       selectionBackground: "#474E91",
       black: "#929292",
       red: "#E27373",

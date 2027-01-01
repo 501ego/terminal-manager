@@ -11,6 +11,7 @@ test.each(THEMES.map((theme) => [theme.label, theme] as const))("%s has readable
     expect(contrast(ui.muted, back)).toBeGreaterThanOrEqual(3.8);
   }
   for (const color of [ui.accent, ui.danger, ui.warning, ui.success]) expect(contrast(color, ui.deep)).toBeGreaterThanOrEqual(3);
+  expect(contrast(terminal.cursorAccent, terminal.cursor)).toBeGreaterThanOrEqual(4.5);
 });
 
 test("each color a tab can have is one of the theme, and another one stays as it is", () => {

@@ -1,22 +1,14 @@
-import { defineConfig, type Plugin } from "vite";
+import type { Plugin } from "vite";
+import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
+import { correctContrast } from "./xterm-contrast.ts";
 
-/** The minimum contrast of dim text, of which xterm asks only the half. */
-const DIM = /minimumContrastRatio\/\(\w+\.isDim\(\)\?2:1\)/;
-const INVERTED = /(_applyMinimumContrast\(\w+,\w+,)(\w+)\.foreground(,\w+,\w+,\w+\)\|\|)(\w+)&&/;
-
-/**
- * Corrects the minimum contrast of the terminal drawn as text of xterm 6.0.0 (see `src/rendering.ts`): it compares
- * inverted text of the default color with the wrong color and turns it gray, and leaves some dim text too dark (see
- * `src/dim-text.ts`). Fails when xterm changes that code, to look at whether it still needs this.
- */
 const textContrast: Plugin = {
   name: "xterm-text-contrast",
-  apply: "build",
+  apply: (_, { command, mode }) => command === "build" || mode === "test",
   transform(code, id) {
-    if (!id.endsWith("@xterm/xterm/lib/xterm.mjs")) return null;
-    if (!INVERTED.test(code) || !DIM.test(code)) this.error("the code of xterm changed: check whether its contrast still needs to be corrected");
-    return { code: code.replace(INVERTED, "$1($4?$2.background:$2.foreground)$3$4&&").replace(DIM, "minimumContrastRatio"), map: null };
+    const corrected = correctContrast(code, id);
+    return corrected === null ? null : { code: corrected, map: null };
   },
 };
 
@@ -30,5 +22,10 @@ export default defineConfig({
     watch: {
       ignored: ["**/src-tauri/**"],
     },
+  },
+  // The tests run the same xterm as the app, corrected too.
+  test: {
+    alias: [{ find: /^@xterm\/xterm$/, replacement: "@xterm/xterm/lib/xterm.mjs" }],
+    server: { deps: { inline: [/@xterm\/xterm/] } },
   },
 });

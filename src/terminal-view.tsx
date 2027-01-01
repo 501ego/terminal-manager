@@ -15,7 +15,6 @@ import { CloseDialog } from "./close-dialog";
 import { watchCommands } from "./command-blocks";
 import { recordCommand } from "./command-history";
 import { debugEnabled, debugLog } from "./debug-log";
-import { readWebglDim } from "./dim-text";
 import { activeMatchBackground, FindBox, type FindColors } from "./find-box";
 import { sendCommittedText } from "./ime-input";
 import { openPath } from "./open-path";
@@ -56,7 +55,7 @@ const LOST_PROMPT =
 let lostPromptTold = false;
 /** How long the size of a pane stays shown after its last change. */
 const SIZE_MS = 700;
-const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker";
+const OVERLAY_ROOTS = ".find-box, .tab-menu, .profile-picker, .settings-panel";
 const REFUSED = "That name has characters a command cannot carry";
 
 /** What the window can ask of the terminal of a tab. */
@@ -244,10 +243,7 @@ export function TerminalPane(props: Readonly<TerminalPaneProps>) {
     term.loadAddon(fit);
     term.loadAddon(search);
     term.open(container);
-    if (!softwareRendering()) {
-      readWebglDim(term, () => ({ theme: themeOf(latest.current.settings), least: latest.current.settings.minContrast }));
-      loadWebgl(term);
-    }
+    if (!softwareRendering()) loadWebgl(term);
     fit.fit();
     termRef.current = term;
     fitRef.current = fit;

@@ -362,7 +362,8 @@ export const COLOR_GROUPS: readonly { title: string; fields: readonly ColorField
   {
     title: "Bright terminal colors",
     fields: [
-      inTerminal("Bright black", "text", "brightBlack", false),
+      // Claude Code puts it behind the messages of the user, with its themes of ANSI colors.
+      inTerminal("Bright black (your messages in Claude)", "text", "brightBlack", false),
       inTerminal("Bright red", "palette", "brightRed"),
       inTerminal("Bright green", "palette", "brightGreen"),
       inTerminal("Bright yellow", "palette", "brightYellow"),

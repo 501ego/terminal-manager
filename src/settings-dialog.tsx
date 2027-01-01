@@ -83,9 +83,10 @@ const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string]
 ];
 
 /**
- * Modal editing `settings` live, in pages: every control reports the next settings through `onChange`; the close button,
+ * Dialog editing `settings` live, in pages: every control reports the next settings through `onChange`; the close button,
  * Esc and a click outside call `onClose`. A new theme starts from `shownTheme`, the one on screen. A theme being changed
- * moves the dialog to a side, to leave the app in view, and goes to `onTry` for the app to show it.
+ * moves the dialog to a side and goes to `onTry` for the app to show it; the app can be used meanwhile, to see the theme at
+ * work. Otherwise the dialog is modal.
  */
 export function SettingsDialog({
   settings,
@@ -286,7 +287,7 @@ export function SettingsDialog({
         className="settings-panel"
         style={draft === null ? undefined : ({ ...uiVariables(draft.paint.ui), colorScheme: draft.paint.scheme } as CSSProperties)}
         role="dialog"
-        aria-modal="true"
+        aria-modal={draft === null ? true : undefined}
         aria-label="Settings"
         tabIndex={-1}
         onKeyDown={onKeyDown}
