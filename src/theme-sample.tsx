@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
-import { FIELDS } from "./theme-maker";
+import { readable } from "./color";
+import { FIELDS, TEXT_CONTRAST } from "./theme-maker";
 import { SWATCHES } from "./tab-state";
 import { TERMINAL_COLORS, uiVariables, type TerminalColor, type Theme } from "./themes";
 
@@ -50,9 +51,11 @@ export function ThemeSample({ theme: { ui, terminal }, onPick }: Readonly<{ them
         </div>
       </div>
       <pre {...paints("ui.bg")} style={{ background: terminal.background }}>
-        {ink("brightBlack", "~/app")} {ink("magenta", "git:(main)")}
+        <span {...paints("terminal.brightBlack")} style={{ background: terminal.brightBlack, color: readable(terminal.brightWhite, terminal.brightBlack, TEXT_CONTRAST) }}>
+          &gt; your message to Claude{" "}
+        </span>
         {"\n"}
-        {ink("green", "❯")} {ink("foreground", "npm test")}
+        {ink("green", "❯")} {ink("foreground", "npm test")} {ink("magenta", "git:(main)")}
         {"\n"}
         {ink("green", "✓ 42 passed")} {ink("red", "✗ 1 failed")}
         {"\n"}
